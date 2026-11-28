@@ -139,13 +139,13 @@ function planDay() {
 function makeEnemy(key, kind) {
   const d = ENEMIES[key], a = S.arc, day = run.day, el = kind === 'elite', tr = 1 + .8 * tier(a);
   const hm = (1 + .1 * (day - 1)) * (el ? 1.5 : 1) * tr, am = (1 + .06 * (day - 1)) * (el ? 1.25 : 1) * tr;
-  return { name: (el ? 'Big ' : '') + (d.name || key[0].toUpperCase() + key.slice(1)), spr: d.spr, fx: d.fx, elite: el, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
+  return { name: (el ? 'Big ' : '') + (d.name || key[0].toUpperCase() + key.slice(1)), fx: d.fx, elite: el, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
     atk: d.atk * am, def: (d.def || 0) * tr, combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr), coin: d.coin * (el ? 2 : 1) * tr,
     intro: (el ? 'A big one! ' : '') + pick(d.intro), boss: false };
 }
 function makeBoss() {
   const b = stage(S.arc).boss, tr = 1 + .8 * tier(S.arc);
-  return { name: b.name, spr: b.spr, fx: b.fx, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, combo: b.combo || 0,
+  return { name: b.name, fx: b.fx, sc: b.sc, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, combo: b.combo || 0,
     xp: Math.round(b.xp * tr), coin: b.coin * tr, intro: b.name + ' blocks the road!', boss: true };
 }
 const reduce = (atk, def, pen) => { const d = Math.max(0, def * (1 - pen)); return atk * (1 - d / (d + T.DEF_K)); };

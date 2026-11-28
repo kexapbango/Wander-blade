@@ -1,4 +1,4 @@
-// Looping side-scrolling adventure scene (canvas). Step 3.2: baked Spriter fighters, enemies planted in world space, dash/shoot/dodge staging.
+// Looping side-scrolling adventure scene (canvas). Step 3.3: fighters are live Spriter rigs (js/rig.js), enemies planted in world space, dash/shoot/dodge staging.
 // All sizes are in "design units": the screen is 1080 units wide, like the art.
 const Scene = (() => {
   const VIEW = 1080, PATH_H = 366, SPEED = 190;        // units per second while walking
@@ -30,27 +30,18 @@ const Scene = (() => {
   const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
   let W = 0, H = 0, k = 1, camX = 0, vel = 0, walking = false, paused = false, gb = .62, gbTarget = .62, animT = 0, last = 0;
   let street = [], backRow = [], backTint = null;
-  // ---- fighters: baked from Spriter rigs (assets/fighters/<id>.png, frame data in js/fighters.js) ----
+  // ---- fighters: live Spriter rigs (js/rig.js; data in js/rigs_heroes.js / js/rigs_creatures.js) ----
   const HERO_X = .3, ENEMY_X = .7, FEET = 232, RUN = 430, ACC = 1500;
-  const SHEETS = {}; const sheet = id => SHEETS[id] || (SHEETS[id] = Object.assign(new Image(), { src: 'assets/fighters/' + id + '.png' }));
-  const adur = (id, an) => { const m = FIGHTERS[id], a = m.anims[an]; return a ? a.n / m.fps : .4; };
+  const adur = (id, an) => Rig.dur(id, an);
   const ease = u => u * u * (3 - 2 * u);
-  function drawF(id, an, t, loop, x, feet, flip, sc, flash) {      // baked frame, feet at (x, feet)
-    const im = sheet(id); if (!im.complete || !im.naturalWidth) return;
-    const m = FIGHTERS[id], a = m.anims[an] || m.anims.idle; let i = Math.floor(t * m.fps); i = loop ? i % a.n : Math.min(a.n - 1, i);
-    const s = k * sc; ctx.save(); ctx.translate(x, feet); if (flip) ctx.scale(-1, 1);
-    ctx.drawImage(im, i * m.w, a.row * m.h, m.w, m.h, -m.ax * s, -m.ay * s, m.w * s, m.h * s);
-    if (flash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha *= flash; ctx.drawImage(im, i * m.w, a.row * m.h, m.w, m.h, -m.ax * s, -m.ay * s, m.w * s, m.h * s); }
-    ctx.restore();
-  }
-  const EIMG = {}; const eimg = n => EIMG[n] || (EIMG[n] = Object.assign(new Image(), { src: 'assets/enemies/' + n + '.png' }));
+  const drawF = (id, an, t, loop, x, feet, flip, sc, flash) => Rig.draw(ctx, id, an, t, loop, x, feet, flip, k * sc, flash);   // feet at (x, feet)
   const mkF = () => ({ x: 0, y: 0, kb: 0, flip: false, anim: 'idle', animT: 0, loop: true, hurtT: 0, hurtD: .3, dodgeT: 0, act: null });
   const hero = Object.assign(mkF(), { dead: false, deadT: 0 });
   let heroDef = { spr: 'ranger1', atkAnim: 'attack', ranged: true, proj: 'arrow' };
   let enemy = null, shake = 0, freeze = 0, appr = null; const floats = [], projs = [], pending = new Set();
   const heroHp = { hp: 0, max: 1, show: false };
-  const eTop = e => e.fx ? FIGHTERS[e.fx].ay * e.sc : 128 * (e.boss ? 2.4 : 1.6) * .95;     // height of the sprite above its feet (units)
-  const hTop = () => heroDef.legacy ? 250 : FIGHTERS[heroDef.spr].ay;
+  const eTop = e => Rig.top(e.fx) * e.sc;                                                    // height of the fighter above its feet (units)
+  const hTop = () => heroDef.legacy ? 250 : Rig.top(heroDef.spr);
   const meleeDist = () => { const eu = enemy ? enemy.wx - camX : ENEMY_X * VIEW; return Math.max(0, eu - (165 + (enemy && enemy.boss ? 55 : 0)) - HERO_X * VIEW); };
   const mkPromise = fn => new Promise(res => { const r = () => { pending.delete(r); res(); }; pending.add(r); fn(r); });
 
@@ -217,15 +208,8 @@ const Scene = (() => {
       const e = enemy; ebx = (e.wx - camX) * k; const ex = ebx + (e.x + e.kb) * k;
       if (ebx > -400 * k && ebx < W + 500 * k) {
         ctx.globalAlpha = e.alpha;
-        ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + e.x * k, feet, (e.fx ? 72 : 60) * e.sc * k * (e.boss ? 1.3 : 1), 14 * k, 0, 0, 7); ctx.fill();
-        if (e.fx) {
-          ctx.save(); ctx.translate(ex, feet); if (e.dying && FIGHTERS[e.fx].topple) ctx.rotate(Math.min(1, e.deadT / .45) * 1.35); ctx.translate(-ex, -feet);
-          drawF(e.fx, e.anim, e.animT, e.loop, ex, feet, e.flip, e.sc, e.flash > 0 ? e.flash / .15 * .6 : 0); ctx.restore();
-        } else {
-          const es = 128 * (e.boss ? 2.4 : 1.6) * k, im = eimg(e.spr + (Math.floor(animT * 4) % 2 ? '_a' : '_b'));
-          if (im.complete && im.naturalWidth) { ctx.drawImage(im, ex - es / 2, feet - es * .95 + e.drop * k, es, es);
-            if (e.flash > 0) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = e.alpha * e.flash / .15 * .6; ctx.drawImage(im, ex - es / 2, feet - es * .95, es, es); ctx.globalCompositeOperation = 'source-over'; } }
-        }
+        ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + e.x * k, feet, 72 * e.sc * k * (e.boss ? 1.3 : 1), 14 * k, 0, 0, 7); ctx.fill();
+        drawF(e.fx, e.anim, e.animT, e.loop, ex, feet, e.flip, e.sc, e.flash > 0 ? e.flash / .15 * .6 : 0);
         if (e.alpha > .5 && !e.dying) hpBar(ebx, feet, e.hpNow, e.hpMax, e.boss ? '#ff5a5a' : '#ff8a5a', e.boss || e.elite ? e.name : '', e.boss);
         ctx.globalAlpha = 1;
       }
@@ -250,9 +234,8 @@ const Scene = (() => {
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const g = c.getContext('2d'); g.clearRect(0, 0, w, h); const t = performance.now() / 1000;
     if (heroDef.legacy) { const s = Math.min(w, h) * .95; g.drawImage(CHAR.idle, (w - s) / 2, h - s * 1.02, s, s); return; }
-    const im = sheet(heroDef.spr); if (!im.complete || !im.naturalWidth) return;
-    const m = FIGHTERS[heroDef.spr], a = m.anims.idle, i = Math.floor(t * m.fps) % a.n, sc = Math.min(h * .94 / m.ay, w * .98 / m.w);
-    g.drawImage(im, i * m.w, a.row * m.h, m.w, m.h, (w - m.w * sc) / 2, h * .97 - m.ay * sc, m.w * sc, m.h * sc);
+    const bx = Rig.box(heroDef.spr), u = Math.min(h * .94 / bx[2], w * .98 / (bx[1] - bx[0]));
+    Rig.draw(g, heroDef.spr, 'idle', t, true, w / 2 - (bx[0] + bx[1]) / 2 * u, h * .97, false, u, 0);
   }
 
   function tick(t) {
@@ -283,8 +266,8 @@ const Scene = (() => {
         if (h.dodgeT <= 0 && !h.act) h.y = 0;
         // enemy
         if (enemy) { const e = enemy; e.hurtT = Math.max(0, e.hurtT - fdt); e.flash = Math.max(0, e.flash - fdt); e.kb *= Math.exp(-fdt * 14);
-          if (e.dying) { e.deadT += fdt; e.act = null; e.anim = 'die'; e.animT = e.deadT; e.loop = false; const hold = e.fx ? adur(e.fx, 'die') + .35 : .3;
-            if (!e.fx) e.drop += fdt * 60; if (e.deadT > hold) e.alpha = Math.max(0, 1 - (e.deadT - hold) / .5); if (!e.alpha) enemy = null; }
+          if (e.dying) { e.deadT += fdt; e.act = null; e.anim = 'die'; e.animT = e.deadT; e.loop = false; const hold = adur(e.fx, 'die') + .35;
+            if (e.deadT > hold) e.alpha = Math.max(0, 1 - (e.deadT - hold) / .5); if (!e.alpha) enemy = null; }
           else if (e.act) stepAct(e, fdt);
           else { e.x = 0; e.flip = false; if (e.hurtT > 0) { e.anim = 'hurt'; e.animT = e.hurtD - e.hurtT; e.loop = false; } else { e.anim = 'idle'; e.animT = animT; e.loop = true; } } }
         for (const p of projs) p.t += fdt; for (let i = projs.length - 1; i >= 0; i--) if (projs[i].t >= projs[i].dur) { const p = projs.splice(i, 1)[0]; p.onHit(); }
@@ -306,10 +289,10 @@ const Scene = (() => {
     // ---- fighters ----
     setHero(def) { heroDef = def; hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; },
     preview(canvas) { prevCv = canvas; },
-    // e = { fx | spr, boss, elite, maxhp, name }: planted far to the right in the world; approach() then runs the hero up to it
-    showEnemy(e) { const sc = e.elite && e.fx ? 1.18 : 1;
-      enemy = Object.assign(mkF(), { fx: e.fx, spr: e.spr, boss: !!e.boss, elite: !!e.elite, name: e.name || '', sc, wx: camX + 1300, hpNow: e.maxhp || 1, hpMax: e.maxhp || 1,
-        alpha: 1, flash: 0, drop: 0, dying: false, deadT: 0 }); },
+    // e = { fx (rig id), sc, boss, elite, maxhp, name }: planted far to the right in the world; approach() then runs the hero up to it
+    showEnemy(e) { const sc = (e.sc || 1) * (e.elite ? 1.18 : 1);
+      enemy = Object.assign(mkF(), { fx: e.fx, boss: !!e.boss, elite: !!e.elite, name: e.name || '', sc, wx: camX + 1300, hpNow: e.maxhp || 1, hpMax: e.maxhp || 1,
+        alpha: 1, flash: 0, dying: false, deadT: 0 }); },
     approach() { return mkPromise(res => { if (!enemy) return res(); appr = res; }); },
     attack,                                         // resolves when the hit lands (dash+strike or projectile)
     enemyHp(hp, max) { if (enemy) { enemy.hpNow = hp; if (max) enemy.hpMax = max; } },
@@ -321,7 +304,7 @@ const Scene = (() => {
     heroDie() { hero.act = null; hero.dead = true; hero.deadT = 0; hero.x = hero.y = 0; },
     dodge(who) { if (who === 'hero' && !hero.act) hero.dodgeT = .38; },
     hurt(who, big) { const f = who === 'hero' ? hero : enemy; if (!f) return;
-      const id = who === 'hero' ? (heroDef.legacy ? null : heroDef.spr) : f.fx; f.hurtD = id ? adur(id, 'hurt') : .25; f.hurtT = f.hurtD; f.kb = big ? 48 : 26; if (who === 'enemy') f.flash = .15; if (big) shake = .2; },
+      const id = who === 'hero' ? (heroDef.legacy ? null : heroDef.spr) : f.fx; f.hurtD = id && Rig.has(id, 'hurt') ? adur(id, 'hurt') : .3; f.hurtT = f.hurtD; f.kb = big ? 48 : 26; if (who === 'enemy') f.flash = .15; if (big) shake = .2; },
     float(text, color, who, big) { floats.push({ text, color, who, big, t: 0, dx: (Math.random() - .5) * 60, dy: -floats.filter(f => f.t < .3 && f.who === who).length * 36 }); },
     _skip(units) { camX += units; },                // testing helper: jump along the street
     resize,

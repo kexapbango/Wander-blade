@@ -1,30 +1,29 @@
 // ===== EDIT ME: add stages, enemies, events and cards here =====
-// spr = sprite base name in assets/enemies (frames: <spr>_a.png / <spr>_b.png)
+// fx = id of a live Spriter rig in js/rigs_creatures.js (add more with tools/pack_rigs.py)
 // intro = line shown when you meet it
 // def = damage reduction (DEF / (DEF + 60)), combo = chance to attack again in the same turn
-// fx = baked fighter sheet in assets/fighters (js/fighters.js); enemies without fx still use the old 2-frame sprites (spr)
 const ENEMIES = {
-  satyr:   { fx:'satyr1', name:'Satyr Scout',  hp:42, atk:8,  def:3,  combo:.15, xp:10, coin:4, intro:['A satyr scout steps out of the bushes.','A horned satyr grins and raises his club.'] },
-  satyr2:  { fx:'satyr2', name:'Satyr Raider', hp:55, atk:9,  def:4,  combo:.2,  xp:12, coin:5, intro:['A satyr raider charges down the road.','A satyr raider blocks your way.'] },
-  golem:   { fx:'golem1', name:'Stone Golem',  hp:95, atk:10, def:12, combo:0,   xp:15, coin:7, intro:['The ground shakes. A stone golem!','A mossy golem lumbers into the road.'] },
-  slime:   { spr:'slime_normal_walk', hp:30, atk:6,  def:2, combo:0,   xp:8,  coin:3, intro:['A hungry slime blocks the road.','Something wobbly jumps out at you.'] },
-  snail:   { spr:'snail_walk',        hp:55, atk:5,  def:8, combo:0,   xp:10, coin:4, intro:['A grumpy snail refuses to move.'] },
-  mouse:   { spr:'mouse_walk',        hp:22, atk:6,  def:0, combo:.25, xp:9,  coin:3, intro:['A mouse darts out of the grass.'] },
-  ladybug: { spr:'ladybug_walk',      hp:35, atk:9,  def:4, combo:.15, xp:11, coin:5, intro:['A ladybug the size of a dog lands in front of you.'] },
-  worm:    { spr:'worm_normal_move',  hp:48, atk:10, def:3, combo:0,   xp:12, coin:5, intro:['The ground wriggles. A worm!'] },
-  fire:    { spr:'slime_fire_walk',   hp:60, atk:13, def:5, combo:.1,  xp:16, coin:7, intro:['A fiery slime hisses at you.'] },
+  goblin:  { fx:'goblin', name:'Goblin Thief',  hp:30,  atk:7,  def:2,  combo:.25, xp:8,  coin:3, intro:['A goblin darts out of the bushes.','A sneaky goblin eyes your coin purse.'] },
+  satyr:   { fx:'satyr1', name:'Satyr Scout',   hp:42,  atk:8,  def:3,  combo:.15, xp:10, coin:4, intro:['A satyr scout steps out of the bushes.','A horned satyr grins and raises his club.'] },
+  satyr2:  { fx:'satyr2', name:'Satyr Raider',  hp:55,  atk:9,  def:4,  combo:.2,  xp:12, coin:5, intro:['A satyr raider charges down the road.','A satyr raider blocks your way.'] },
+  satyr3:  { fx:'satyr3', name:'Satyr Brute',   hp:62,  atk:10, def:5,  combo:.15, xp:13, coin:5, intro:['A hulking satyr stomps onto the road.'] },
+  orc:     { fx:'orc',    name:'Orc Warrior',   hp:70,  atk:11, def:6,  combo:.1,  xp:14, coin:6, intro:['An orc roars and swings his blade.','An orc warrior bars the road.'] },
+  golem:   { fx:'golem1', name:'Stone Golem',   hp:95,  atk:10, def:12, combo:0,   xp:15, coin:7, intro:['The ground shakes. A stone golem!','A mossy golem lumbers into the road.'] },
+  golem2:  { fx:'golem2', name:'Rock Golem',    hp:100, atk:11, def:13, combo:0,   xp:16, coin:7, intro:['A rock golem rumbles out of the hills.'] },
+  golem3:  { fx:'golem3', name:'Ancient Golem', hp:105, atk:12, def:14, combo:0,   xp:17, coin:8, intro:['An ancient golem wakes up and glares at you.'] },
+  ogre:    { fx:'ogre',   name:'Ogre',          hp:110, atk:13, def:8,  combo:.1,  xp:18, coin:8, intro:['An ogre looms over the road.','The ogre sniffs the air and grunts.'] },
 };
 // scenes = number of encounters in the stage (the last one is always the boss)
 // theme = placeholder colours until the arc has its own art in assets/scene/arcN/ (tint recolours arc 1's art)
 const STAGES = [
-  { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], theme:{}, pool:['slime','satyr','satyr2','golem'],
+  { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], theme:{}, pool:['goblin','satyr','satyr2','satyr3','orc','golem'],
     boss:{ name:'Boar King', fx:'boar', hp:260, atk:13, def:10, combo:.1, xp:120, coin:60 } },
   { name:'Bug Trail',   scenes:8, sky:['#ffc98f','#fff1dd'],
-    theme:{ sky:['#ff9f6b','#ffd9a6'], cloud:'#ffe6cc', hills:['#f0bf96','#d9967a'], backTrees:'rgba(150,70,40,.55)', tint:'#ffb47a' }, pool:['ladybug','worm','mouse','snail'],
-    boss:{ name:'Spiky King',      spr:'slime_spike_walk', hp:700, atk:20, def:15, combo:.1, xp:200, coin:100 } },
+    theme:{ sky:['#ff9f6b','#ffd9a6'], cloud:'#ffe6cc', hills:['#f0bf96','#d9967a'], backTrees:'rgba(150,70,40,.55)', tint:'#ffb47a' }, pool:['goblin','orc','ogre','satyr3'],   // placeholder creatures until arc 2 gets its own
+    boss:{ name:'Ogre Chief',      fx:'ogre', sc:1.35, hp:700, atk:20, def:15, combo:.1, xp:200, coin:100 } },
   { name:'Ember Path',  scenes:9, sky:['#c9a0ff','#f1e6ff'],
-    theme:{ sky:['#3b1735','#b0405a'], cloud:'#c76078', hills:['#7a2f4c','#55203a'], backTrees:'rgba(80,10,40,.65)', tint:'#d9737f' }, pool:['fire','ladybug','worm'],
-    boss:{ name:'Cinder Blob',     spr:'slime_fire_walk',  hp:1200, atk:28, def:20, combo:.15, xp:300, coin:150 } },
+    theme:{ sky:['#3b1735','#b0405a'], cloud:'#c76078', hills:['#7a2f4c','#55203a'], backTrees:'rgba(80,10,40,.65)', tint:'#d9737f' }, pool:['golem2','golem3','orc','ogre'],   // placeholder creatures until arc 3 gets its own
+    boss:{ name:'Stone Colossus',  fx:'golem3', sc:1.45, hp:1200, atk:28, def:20, combo:.15, xp:300, coin:150 } },
 ]; // after the last stage the list loops with tougher enemies (endless)
 
 // Non-fight encounters: text shown when you reach them
@@ -59,7 +58,7 @@ const CARDS = [
 const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff'] };
 
 // Playable heroes (swap them on the Equip tab). base = overrides on HERO_BASE. ranged heroes shoot, the others dash in and strike.
-// atkAnim = which baked animation is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
+// atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
 const HEROES = [
   { id:'ranger1',  name:'Forest Archer', spr:'ranger1', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:110, atk:17, def:3, crit:.10 } },
   { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:100, atk:13, def:3, crit:.12, combo:.2, dodge:.10 } },

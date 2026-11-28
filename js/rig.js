@@ -1,0 +1,68 @@
+// Live Spriter (.scml) rig player. Data: js/rigs_heroes.js + js/rigs_creatures.js (made by tools/pack_rigs.py), parts: assets/heroes|creatures/<id>/.
+// Rig.draw(ctx, id, anim, t, loop, x, feet, turn, u, flash) draws the pose at time t (seconds) with its feet origin at (x, feet).
+//   u = pixels per design unit, turn = face the other way than the rig's normal facing, flash = 0..1 white-ish hit flash.
+// Anim names: idle, walk, run, attack, throw, hurt, die (a rig may lack some; run falls back to walk, then idle).
+const RIGS = {};
+const Rig = (() => {
+  const IMGS = {};
+  const T = 0, SP = 1, CV = 2, X = 3, Y = 4, AN = 5, SX = 6, SY = 7, AL = 8, PT = 9, PX = 10, PY = 11;   // key array fields
+  const imgs = id => IMGS[id] || (IMGS[id] = RIGS[id].parts.map(p => Object.assign(new Image(), { src: RIGS[id].dir + p.f })));
+  const ready = id => imgs(id).every(i => i.complete && i.naturalWidth);
+  const get = (id, an) => { const a = RIGS[id].anims; return a[an] || (an === 'run' && a.walk) || a.idle; };
+
+  // local transform c (x,y,ang,sx,sy,a) inside parent p -> world
+  function unmap(c, p) {
+    if (!p) return c;
+    if (p.sx * p.sy < 0) c.ang = -c.ang;
+    c.ang += p.ang;
+    const px = c.x * p.sx, py = c.y * p.sy, r = p.ang * Math.PI / 180, s = Math.sin(r), co = Math.cos(r);
+    c.x = px * co - py * s + p.x; c.y = px * s + py * co + p.y;
+    c.sx *= p.sx; c.sy *= p.sy; c.a *= p.a; return c;
+  }
+  // interpolated state of one timeline reference at time t
+  function val(an, ref, t, looping) {
+    const keys = an.tl[ref[2]], i = ref[3], a = keys[i]; let b = a, u = 0;
+    if (keys.length > 1 && a[CV] !== 1) {
+      let j = i + 1, wrap = 0;
+      if (j >= keys.length) { if (looping) { j = 0; wrap = an.len; } else j = -1; }
+      if (j >= 0) { b = keys[j]; const span = b[T] + wrap - a[T]; u = span <= 0 ? 0 : Math.min(1, Math.max(0, (t - a[T]) / span));
+        if (a[CV] === 2) u *= u; else if (a[CV] === 3) u = u * u * u; }
+    }
+    let ab = b[AN]; const sp = a[SP];
+    if (sp === 0) ab = a[AN]; else if (sp > 0 && ab < a[AN]) ab += 360; else if (sp < 0 && ab > a[AN]) ab -= 360;
+    const L = (p, q) => p + (q - p) * u;
+    return { x: L(a[X], b[X]), y: L(a[Y], b[Y]), ang: L(a[AN], ab), sx: L(a[SX], b[SX]), sy: L(a[SY], b[SY]), a: L(a[AL], b[AL]), k: a };
+  }
+  // list of drawable parts at time t (ms), sorted back to front
+  function pose(an, t, loop) {
+    if (loop) t = ((t % an.len) + an.len) % an.len; else t = Math.min(t, an.len);
+    let mk = an.ml[0]; for (const k of an.ml) if (k.t <= t) mk = k;
+    const bones = {};
+    for (const b of mk.b) bones[b[0]] = unmap(val(an, b, t, loop), b[1] >= 0 ? bones[b[1]] : null);
+    const out = [];
+    for (const o of mk.o) { const w = unmap(val(an, o, t, loop), o[1] >= 0 ? bones[o[1]] : null); w.z = o[4]; out.push(w); }
+    return out.sort((p, q) => p.z - q.z);
+  }
+  function paint(ctx, id, objs, x, feet, face, S, alpha) {
+    const m = RIGS[id], im = imgs(id);
+    for (const o of objs) {
+      const pt = m.parts[o.k[PT]], px = o.k[PX] == null ? pt.px : o.k[PX], py = o.k[PY] == null ? pt.py : o.k[PY];
+      ctx.save(); ctx.globalAlpha = alpha * o.a;
+      ctx.translate(x + face * o.x * S, feet - o.y * S); ctx.scale(face, 1); ctx.rotate(-o.ang * Math.PI / 180); ctx.scale(o.sx * S, o.sy * S);
+      ctx.drawImage(im[o.k[PT]], -px * pt.w, -(1 - py) * pt.h, pt.w, pt.h); ctx.restore();
+    }
+  }
+  return {
+    has: (id, an) => !!(RIGS[id] && RIGS[id].anims[an]),
+    dur: (id, an) => get(id, an).len / 1000,                 // length of an animation in seconds
+    top: id => RIGS[id].bb[2],                                // height of the idle pose above the feet (design units)
+    box: id => RIGS[id].bb,                                   // [left, right, top] of the idle pose around the feet origin
+    draw(ctx, id, an, t, loop, x, feet, turn, u, flash) {
+      if (!ready(id)) return; const m = RIGS[id], a = get(id, an), face = (m.mir !== !!turn) ? -1 : 1, S = u * m.s;
+      const objs = pose(a, t * 1000, loop), base = ctx.globalAlpha;
+      ctx.imageSmoothingQuality = 'high';
+      paint(ctx, id, objs, x, feet, face, S, base);
+      if (flash > 0) { ctx.globalCompositeOperation = 'lighter'; paint(ctx, id, objs, x, feet, face, S, base * flash); ctx.globalCompositeOperation = 'source-over'; }
+    },
+  };
+})();
