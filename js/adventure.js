@@ -23,22 +23,26 @@ function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 const GSFX = n => { try { const a = new Audio('assets/sfx/sfx_' + n + '.ogg'); a.volume = .35; a.play().catch(() => {}); } catch (e) {} };
 const CARD_BY_ID = Object.fromEntries(CARD_POOL.map(c => [c.id, c]));
 
+const DBG = { win: false };
 // ---------- save ----------
 const SAVE_KEY = 'wanderblade_v3';
 let S = null; try { S = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
 S = S || { coins: 0, junk: 0, arc: 0, run: null, t: Date.now() };
-function save() { S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+const hero = () => HEROES.find(h => h.id === S.hero) || HEROES[0];       // the selected hero (Equip tab)
+const heroBase = () => Object.assign({}, HERO_BASE, hero().base);
+let resetting = false;
+function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
 let run = S.run, mode = 'idle', paused = false, busy = false;
 
 // ---------- hero stats for this run (base + cards + temporary event effects) ----------
 function stats() {
-  const p = Object.assign({}, HERO_BASE);
+  const p = heroBase();
   if (run) {
     for (const id in run.cards) for (let i = 0; i < run.cards[id]; i++) CARD_BY_ID[id].f(p);
     for (const e of run.effects) p[e.stat] *= e.mult;
   }
-  p.maxhp = Math.round(p.maxhp); return p;
+  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); return p;      // dodge is capped at 55%
 }
 const heal = (amt, p = stats()) => { run.hp = Math.min(p.maxhp, run.hp + amt); };
 
@@ -67,10 +71,11 @@ function showStats() {
   $('sAtk').textContent = Math.round(p.atk * (r && r.hp < p.maxhp * .5 ? 1 + p.berserk : 1)); $('sDef').textContent = Math.round(p.def);
   $('sHp').textContent = hp + '/' + p.maxhp; $('sHpBar').style.width = (100 * hp / p.maxhp) + '%';
   const hu = r ? r.hunger : 100;
+  Scene.heroHp(hp, p.maxhp, !!r && mode === 'run');
   $('rHunger').style.width = hu + '%'; $('rHunger').classList.toggle('empty', hu <= 0);
   $('rCoins').textContent = r ? r.coins : 0; $('rJunk').textContent = r ? r.junk : 0;
   $('hunger').style.width = hu + '%'; $('coins').textContent = S.coins; $('junk').textContent = S.junk;
-  $('stats').innerHTML = `<span>HP ${HERO_BASE.maxhp}</span><span>ATK ${HERO_BASE.atk}</span><span>DEF ${HERO_BASE.def}</span>`;
+  { const b = heroBase(); $('stats').innerHTML = `<span>HP ${b.maxhp}</span><span>ATK ${b.atk}</span><span>DEF ${b.def}</span>`; }
 }
 function log(text, cls) {
   const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls;
@@ -78,7 +83,7 @@ function log(text, cls) {
 }
 (function glue() { $('panel').style.top = (Scene.ground * 100) + '%'; requestAnimationFrame(glue); })();
 function setBusy(b) { busy = b; $('next').disabled = b; $('rest').disabled = b; }
-function setTitle() { $('stageName').textContent = (S.arc + 1) + '. ' + stage(S.arc).name; }
+function setTitle() { $('stageName').textContent = (S.arc + 1) + '. ' + stage(S.arc).name; Scene.setArc(S.arc % STAGES.length, stage(S.arc).theme); }
 
 function setMode(m) {
   mode = m; document.body.classList.toggle('run', m === 'run'); document.body.classList.toggle('rest', m === 'rest');
@@ -113,61 +118,63 @@ function wait(ms) {
   return new Promise((res, rej) => {
     let t = 0; const iv = setInterval(() => {
       if (!run || run.id !== id) { clearInterval(iv); rej('abort'); return; }
-      if (!paused) t += 50; if (t >= ms) { clearInterval(iv); res(); }
+      if (!paused) t += 50 * (S.speed || 1); if (t >= ms) { clearInterval(iv); res(); }
     }, 50);
   });
 }
 
+// waits for a scene action (dash, shot, run-up); stops if the run was abandoned/lost meanwhile
+async function sc(p) { const id = run && run.id; await p; if (!run || run.id !== id) throw 'abort'; }
+
 // ---------- day plan ----------
 function planDay() {
-  const last = run.day >= daysInArc(S.arc), pool = ['fight', 'fight', 'fight', '?', '?', 'loot', 'event'];
-  run.plan = [];
-  for (let i = 0; i < T.NODES_PER_DAY - 1; i++) {
-    const t = i === 0 ? 'fight' : pick(pool);
-    const real = t === '?' ? pick(['fight', 'loot', 'berries', 'trap', 'traveler', 'nothing']) : t === 'event' ? pick(['berries', 'trap', 'traveler']) : t;
-    run.plan.push({ t, real });
-  }
-  run.plan.push(last ? { t: 'boss', real: 'boss' } : { t: 'elite', real: 'elite' });  // each day ends with a tough fight, the arc's last day with its boss
+  // ~3 fights a day + 3 other slots (? / event / loot), shuffled; each day ends with a tough fight, the arc's last day with its boss
+  const last = run.day >= daysInArc(S.arc);
+  const slots = ['fight', 'fight', 'fight', pick(['?', 'event']), pick(['?', 'loot']), pick(['?', 'event', 'loot'])].sort(() => Math.random() - .5);
+  run.plan = slots.map(t => ({ t, real: t === '?' ? pick(['fight', 'loot', 'berries', 'trap', 'traveler', 'nothing']) : t === 'event' ? pick(['berries', 'trap', 'traveler']) : t }));
+  run.plan.push(last ? { t: 'boss', real: 'boss' } : { t: 'elite', real: 'elite' });
 }
 
 // ---------- fights ----------
 function makeEnemy(key, kind) {
   const d = ENEMIES[key], a = S.arc, day = run.day, el = kind === 'elite', tr = 1 + .8 * tier(a);
   const hm = (1 + .1 * (day - 1)) * (el ? 1.5 : 1) * tr, am = (1 + .06 * (day - 1)) * (el ? 1.25 : 1) * tr;
-  return { name: (el ? 'Big ' : '') + key[0].toUpperCase() + key.slice(1), spr: d.spr, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
+  return { name: (el ? 'Big ' : '') + (d.name || key[0].toUpperCase() + key.slice(1)), spr: d.spr, fx: d.fx, elite: el, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
     atk: d.atk * am, def: (d.def || 0) * tr, combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr), coin: d.coin * (el ? 2 : 1) * tr,
     intro: (el ? 'A big one! ' : '') + pick(d.intro), boss: false };
 }
 function makeBoss() {
   const b = stage(S.arc).boss, tr = 1 + .8 * tier(S.arc);
-  return { name: b.name, spr: b.spr, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, combo: b.combo || 0,
+  return { name: b.name, spr: b.spr, fx: b.fx, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, combo: b.combo || 0,
     xp: Math.round(b.xp * tr), coin: b.coin * tr, intro: b.name + ' blocks the road!', boss: true };
 }
 const reduce = (atk, def, pen) => { const d = Math.max(0, def * (1 - pen)); return atk * (1 - d / (d + T.DEF_K)); };
 
 async function heroAttack(e, p, st) {
+  if (DBG.win) { DBG.win = false; e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
   st.attacks++;
   let atk = p.atk * (run.hp < p.maxhp * .5 ? 1 + p.berserk : 1);
   if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
   const crit = Math.random() < p.crit; if (crit) atk *= p.critDmg;
   const dmg = Math.max(1, Math.round(reduce(atk * rnd(.9, 1.1), e.def, p.pen)));
-  Scene.lunge('hero'); await wait(150);
-  e.hp -= dmg; Scene.hurt('enemy', crit); Scene.enemyHp(e.hp / e.maxhp); GSFX('bump');
+  await sc(Scene.attack('hero'));
+  e.hp -= dmg; Scene.hurt('enemy', crit); Scene.enemyHp(e.hp, e.maxhp); GSFX('bump');
   Scene.float(dmg + (crit ? '!' : ''), crit ? '#ffd23f' : '#ffffff', 'enemy', crit);
   if (p.steal) { heal(dmg * p.steal, p); showStats(); }
 }
 async function enemyAttack(e, p, st) {
-  Scene.lunge('enemy'); await wait(150);
+  await sc(Scene.attack('enemy'));
+  if (Math.random() < p.dodge) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump'); return; }
   let dmg = reduce(e.atk * rnd(.9, 1.1), p.def, 0) * p.dmgTaken;
   if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
   dmg = Math.max(1, Math.round(dmg)); run.hp -= dmg;
   Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float('-' + dmg, '#ff6b6b', 'hero'); GSFX('hurt');
-  if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp / e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); }
+  if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp, e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); }
   showStats();
 }
 async function fight(e) {
-  Scene.setWalking(false); Scene.showEnemy(e.spr, e.boss); log(e.intro, e.boss ? 'boss' : '');
-  await wait(1100);
+  Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : '');
+  await sc(Scene.approach()); Scene.setWalking(false); await wait(450);
   const p = stats(), st = { attacks: 0, hitTaken: false };
   for (let turn = 0; turn < 300; turn++) {
     // your turn: normal hits, each can start a combo chain
@@ -191,7 +198,7 @@ async function fight(e) {
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
-  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' junk' : ''}, +${e.xp} EXP`);
+  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, +${e.xp} EXP`);
   showStats(); await wait(700);
   await gainXp(e.xp);
   if (run.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
@@ -206,7 +213,7 @@ async function gainXp(x) {
     run.xp -= xpNeed(run.lv); run.lv++; GSFX('magic'); Scene.float('LEVEL UP!', '#ffd23f', 'hero', true);
     log('Level ' + run.lv + '!', 'good'); showStats(); await wait(500);
     await chooseCard();
-    const p = stats(); heal(p.maxhp * .3, p);
+    const p = stats(); heal(p.maxhp * .1, p);
   }
   showStats(); save();
 }
@@ -261,7 +268,7 @@ async function event(type) {
   const p = stats(), a = S.arc;
   if (type === 'treasure') {
     const c = Math.round(rnd(8, 16) * (1 + .5 * a) * p.coinMul), j = 1 + Math.floor(Math.random() * 2);
-    gain(c, j); Scene.float('+' + c, '#ffd23f', 'hero'); GSFX('gem'); log(pick(EVENTS.treasure) + ` +${c} coins, +${j} junk.`);
+    gain(c, j); Scene.float('+' + c, '#ffd23f', 'hero'); GSFX('gem'); log(pick(EVENTS.treasure) + ` +${c} coins, +${j} scrap.`);
   } else if (type === 'berries') {
     heal(p.maxhp * .25, p); run.hunger = Math.min(100, run.hunger + 15); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); log(pick(EVENTS.berries) + ' (+25% HP, +15 hunger)');
   } else if (type === 'trap') {
@@ -313,9 +320,9 @@ async function nextStep() {
 }
 function rest() { if (mode !== 'run' || busy) return; log('You stop to rest.', 'muted'); run.starveOk = false; setMode('rest'); save(); SFX('close_001'); }
 async function lose() {
-  const d = run.day, lv = run.lv; GSFX('hurt'); Scene.hurt('hero', true); log('You fell...', 'warn');
-  run = S.run = null; save();
-  await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and junk you found are kept.`, 'Back to Day 1');
+  const d = run.day, lv = run.lv; GSFX('hurt'); Scene.heroDie(); log('You fell...', 'warn');
+  run = S.run = null; save(); await new Promise(r => setTimeout(r, 1000));
+  await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and scrap you found are kept.`, 'Back to Day 1');
   Scene.clearEnemy(); setMode('idle');
 }
 async function arcCleared() {
@@ -329,7 +336,7 @@ async function arcCleared() {
 const REST_EVENTS = [
   r => { r.hunger = Math.min(100, r.hunger + 10); return 'You forage some berries. +10 hunger.'; },
   r => { const c = Math.round(rnd(3, 8) * (1 + .5 * S.arc) * stats().coinMul); gain(c, 0); return `A passing merchant tips you ${c} coins.`; },
-  r => { gain(0, 1); return 'You find some junk near your camp. +1 junk.'; },
+  r => { gain(0, 1); return 'You find some scrap near your camp. +1 scrap.'; },
   r => { const t = pick(TRAVELERS.slice(0, 2)); r.effects.push({ stat: t.stat, mult: t.mult, fights: t.fights }); return t.t; },
   () => 'A deer wanders by. Peaceful.',
 ];
@@ -358,9 +365,18 @@ $('pauseBtn').onclick = () => setPause(!paused);
 $('resume').onclick = () => setPause(false);
 $('abandon').onclick = async () => {
   if (!await ask('Abandon run?', 'Your hero goes back to Day 1.', 'Yes')) return;
-  if (!await ask('Are you sure?', 'Your run level and skills will be lost. Coins, junk and equipment are kept.', 'Abandon')) return;
+  if (!await ask('Are you sure?', 'Your run level and skills will be lost. Coins, scrap and equipment are kept.', 'Abandon')) return;
   run = S.run = null; save(); paused = false; Scene.setPaused(false); $('pauseOv').classList.remove('on'); Scene.clearEnemy(); setBusy(false); setMode('idle');
 };
+
+// ---------- hero select (Equip tab: < and > swap the hero between runs) ----------
+function applyHero() { const h = hero(); Scene.setHero(h); $('heroName').textContent = h.name; $('heroInfo').textContent = h.info; showStats(); }
+function swapHero(d) {
+  if (run) { $('heroInfo').textContent = 'Heroes can only be swapped between runs.'; SFX('back_001'); setTimeout(() => $('heroInfo').textContent = hero().info, 2200); return; }
+  S.hero = HEROES[(HEROES.indexOf(hero()) + d + HEROES.length) % HEROES.length].id; save(); applyHero(); SFX('click_001');
+}
+$('heroPrev').onclick = () => swapHero(-1); $('heroNext').onclick = () => swapHero(1);
+Scene.preview($('heroCv')); applyHero();
 
 // ---------- boot: restore a saved run as resting, and count time spent away ----------
 setTitle();
@@ -372,7 +388,58 @@ if (run) {
     const c0 = S.coins, j0 = S.junk, h0 = run.hunger, ev = restFor(away, T.OFFLINE_EVENT_SEC);
     ev.slice(-5).forEach(t => log(t)); save(); showStats();
     const hm = Math.floor(away / 3600) + 'h ' + Math.floor(away % 3600 / 60) + 'm';
-    message('While you were away', `You rested for ${hm}.<br>+${Math.round(run.hunger - h0)} hunger, +${S.coins - c0} coins, +${S.junk - j0} junk.<br>${ev.length} small events happened.`, 'Nice');
+    message('While you were away', `You rested for ${hm}.<br>+${Math.round(run.hunger - h0)} hunger, +${S.coins - c0} coins, +${S.junk - j0} scrap.<br>${ev.length} small events happened.`, 'Nice');
   }
 } else setMode('idle');
 addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+
+// ---------- fight speed (1x / 2x) ----------
+function applySpeed() { const f = (S.speed || 1) > 1; $('speedBtn').textContent = f ? '2x' : '1x'; $('speedBtn').classList.toggle('fast', f); Scene.setSpeed(S.speed || 1); }
+$('speedBtn').onclick = () => { S.speed = (S.speed || 1) > 1 ? 1 : 2; applySpeed(); save(); SFX('click_001'); };
+applySpeed();
+
+// ---------- debug menu: tap the top bar 5 times quickly ----------
+let taps = [], dbgWasPaused = false;
+$('top').addEventListener('click', e => {
+  if (e.target.closest('button')) return;
+  const now = Date.now(); taps = taps.filter(t => now - t < 2000); taps.push(now);
+  if (taps.length >= 5) { taps = []; openDebug(); }
+});
+const DEBUG = [
+  ['+1 Level', true, async () => { setBusy(true); try { await gainXp(xpNeed(run.lv) - run.xp); } catch (e) { if (e !== 'abort') throw e; } finally { setBusy(false); } }],
+  ['Pick a card…', true, () => { showDebugCards(); return 'stay'; }],
+  ['Full HP', true, () => { run.hp = stats().maxhp; }],
+  ['Full hunger', true, () => { run.hunger = 100; }],
+  ['Empty hunger', true, () => { run.hunger = 0; }],
+  ['+500 coins', false, () => { S.coins += 500; }],
+  ['+50 scrap', false, () => { S.junk += 50; }],
+  ['Win this fight', true, () => { DBG.win = true; }],
+  ['Jump to boss', true, () => { run.day = daysInArc(S.arc); planDay(); run.node = T.NODES_PER_DAY - 1; log('[debug] Jumped to the boss.', 'muted'); }],
+  ['Rest 1 hour', true, () => { const h0 = run.hunger, ev = restFor(3600, T.OFFLINE_EVENT_SEC); log(`[debug] Rested 1h: +${Math.round(run.hunger - h0)} hunger, ${ev.length} events.`, 'muted'); }],
+  ['Next arc', false, () => { run = S.run = null; S.arc++; Scene.clearEnemy(); setBusy(false); paused = false; Scene.setPaused(false); setMode('idle'); }],
+  ['Previous arc', false, () => { run = S.run = null; S.arc = Math.max(0, S.arc - 1); Scene.clearEnemy(); setBusy(false); paused = false; Scene.setPaused(false); setMode('idle'); }],
+  ['Reset save', false, async () => { if (await ask('Reset save?', 'Deletes all progress (coins, scrap, arcs, current run).', 'Reset')) { resetting = true; localStorage.removeItem(SAVE_KEY); location.reload(); } }, 'danger'],
+];
+function openDebug() {
+  dbgWasPaused = paused; paused = true; Scene.setPaused(true);
+  $('dbgBtns').innerHTML = DEBUG.map(([l, needRun, , cls], i) => `<button data-i="${i}" class="${cls || ''}" ${needRun && !run ? 'disabled' : ''}>${l}</button>`).join('');
+  $('dbgCards').classList.remove('on'); $('dbgOv').classList.add('on');
+  $('dbgBtns').querySelectorAll('button').forEach(b => b.onclick = async () => {
+    const [, , fn] = DEBUG[+b.dataset.i];
+    if (b.textContent !== 'Pick a card…') closeDebug();
+    const r = await fn(); if (r !== 'stay' && !resetting) { showStats(); drawTrack(); save(); }
+  });
+}
+function closeDebug() { $('dbgOv').classList.remove('on'); paused = dbgWasPaused; Scene.setPaused(paused); }
+function showDebugCards() {
+  const box = $('dbgCards');
+  box.innerHTML = CARD_POOL.map(c => `<button data-id="${c.id}" style="--rc:${RARITY[c.r].color}">${c.n} <b>${run.cards[c.id] ? ROMAN[run.cards[c.id]] : ''}</b></button>`).join('');
+  box.classList.add('on');
+  box.querySelectorAll('button').forEach(b => b.onclick = () => {
+    const c = CARD_BY_ID[b.dataset.id];
+    if ((run.cards[c.id] || 0) >= c.max) { b.style.opacity = .4; return; }
+    run.cards[c.id] = (run.cards[c.id] || 0) + 1; b.querySelector('b').textContent = ROMAN[run.cards[c.id]];
+    log('[debug] Learned ' + c.n + '.', 'muted'); showStats(); drawTrack(); save();
+  });
+}
+$('dbgClose').onclick = closeDebug;

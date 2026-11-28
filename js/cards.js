@@ -22,7 +22,7 @@ const CARD_POOL = [
   { id:'leech',   n:'Leech',          r:'rare', kind:'trigger', max:3, d:'Heal 5% of damage dealt',      f:p => p.steal += .05 },
   { id:'pierce',  n:'Piercing',       r:'rare', kind:'stat',    max:3, d:'Ignore 12% of enemy DEF',      f:p => p.pen += .12 },
   { id:'snack',   n:'Victory Snack',  r:'rare', kind:'trigger', max:3, d:'Heal 6% max HP after each win', f:p => p.killHeal += .06 },
-  { id:'scrap',   n:'Scavenger',      r:'rare', kind:'adventure', max:2, d:'+30% chance of junk from fights', f:p => p.junkChance += .3 },
+  { id:'scrap',   n:'Scavenger',      r:'rare', kind:'adventure', max:2, d:'+30% chance of scrap from fights', f:p => p.junkChance += .3 },
   // epic: conditions
   { id:'triple',  n:'Third Strike',   r:'epic', kind:'trigger', max:2, d:'Every 3rd attack deals +80% damage', f:p => p.triple += .8 },
   { id:'iron',    n:'Iron Skin',      r:'epic', kind:'trigger', max:2, d:'First hit you take each fight: -50% damage', f:p => p.ironSkin += .5 },
@@ -39,5 +39,5 @@ const CARD_POOL = [
   { id:'endless', n:'Endless Combo',  r:'mythic', kind:'mythic', max:1, d:'+25% combo, combos never stop chaining, but -20% ATK', f:p => { p.combo += .25; p.comboMax = 99; p.atk *= .8; } },
   { id:'vamp',    n:'Vampire',        r:'mythic', kind:'mythic', max:1, d:'Heal 20% of damage dealt, but -20% max HP', f:p => { p.steal += .2; p.maxhp *= .8; } },
 ];
-const HERO_BASE = { maxhp:120, atk:15, def:5, crit:.05, critDmg:1.8, combo:0, comboMax:1, pen:0, steal:0, killHeal:.08, thorns:0, triple:0,
+const HERO_BASE = { maxhp:120, atk:15, def:5, crit:.05, critDmg:1.8, combo:0, comboMax:1, pen:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
   ironSkin:0, berserk:0, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false };

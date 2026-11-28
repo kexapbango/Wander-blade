@@ -2,7 +2,11 @@
 // spr = sprite base name in assets/enemies (frames: <spr>_a.png / <spr>_b.png)
 // intro = line shown when you meet it
 // def = damage reduction (DEF / (DEF + 60)), combo = chance to attack again in the same turn
+// fx = baked fighter sheet in assets/fighters (js/fighters.js); enemies without fx still use the old 2-frame sprites (spr)
 const ENEMIES = {
+  satyr:   { fx:'satyr1', name:'Satyr Scout',  hp:42, atk:8,  def:3,  combo:.15, xp:10, coin:4, intro:['A satyr scout steps out of the bushes.','A horned satyr grins and raises his club.'] },
+  satyr2:  { fx:'satyr2', name:'Satyr Raider', hp:55, atk:9,  def:4,  combo:.2,  xp:12, coin:5, intro:['A satyr raider charges down the road.','A satyr raider blocks your way.'] },
+  golem:   { fx:'golem1', name:'Stone Golem',  hp:95, atk:10, def:12, combo:0,   xp:15, coin:7, intro:['The ground shakes. A stone golem!','A mossy golem lumbers into the road.'] },
   slime:   { spr:'slime_normal_walk', hp:30, atk:6,  def:2, combo:0,   xp:8,  coin:3, intro:['A hungry slime blocks the road.','Something wobbly jumps out at you.'] },
   snail:   { spr:'snail_walk',        hp:55, atk:5,  def:8, combo:0,   xp:10, coin:4, intro:['A grumpy snail refuses to move.'] },
   mouse:   { spr:'mouse_walk',        hp:22, atk:6,  def:0, combo:.25, xp:9,  coin:3, intro:['A mouse darts out of the grass.'] },
@@ -11,12 +15,15 @@ const ENEMIES = {
   fire:    { spr:'slime_fire_walk',   hp:60, atk:13, def:5, combo:.1,  xp:16, coin:7, intro:['A fiery slime hisses at you.'] },
 };
 // scenes = number of encounters in the stage (the last one is always the boss)
+// theme = placeholder colours until the arc has its own art in assets/scene/arcN/ (tint recolours arc 1's art)
 const STAGES = [
-  { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], pool:['slime','snail','mouse'],
-    boss:{ name:'Big Block Slime', spr:'slime_block_walk', hp:200, atk:11, def:10, combo:0,  xp:120, coin:60 } },
-  { name:'Bug Trail',   scenes:8, sky:['#ffc98f','#fff1dd'], pool:['ladybug','worm','mouse','snail'],
+  { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], theme:{}, pool:['slime','satyr','satyr2','golem'],
+    boss:{ name:'Boar King', fx:'boar', hp:260, atk:13, def:10, combo:.1, xp:120, coin:60 } },
+  { name:'Bug Trail',   scenes:8, sky:['#ffc98f','#fff1dd'],
+    theme:{ sky:['#ff9f6b','#ffd9a6'], cloud:'#ffe6cc', hills:['#f0bf96','#d9967a'], backTrees:'rgba(150,70,40,.55)', tint:'#ffb47a' }, pool:['ladybug','worm','mouse','snail'],
     boss:{ name:'Spiky King',      spr:'slime_spike_walk', hp:700, atk:20, def:15, combo:.1, xp:200, coin:100 } },
-  { name:'Ember Path',  scenes:9, sky:['#c9a0ff','#f1e6ff'], pool:['fire','ladybug','worm'],
+  { name:'Ember Path',  scenes:9, sky:['#c9a0ff','#f1e6ff'],
+    theme:{ sky:['#3b1735','#b0405a'], cloud:'#c76078', hills:['#7a2f4c','#55203a'], backTrees:'rgba(80,10,40,.65)', tint:'#d9737f' }, pool:['fire','ladybug','worm'],
     boss:{ name:'Cinder Blob',     spr:'slime_fire_walk',  hp:1200, atk:28, def:20, combo:.15, xp:300, coin:150 } },
 ]; // after the last stage the list loops with tougher enemies (endless)
 
@@ -50,3 +57,12 @@ const CARDS = [
   { n:'Storm Skill',    d:'Skill hits 2x and recharges 35% faster', r:'e', f:p=>{p.skM*=2;p.skCd*=.65} },
 ];
 const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff'] };
+
+// Playable heroes (swap them on the Equip tab). base = overrides on HERO_BASE. ranged heroes shoot, the others dash in and strike.
+// atkAnim = which baked animation is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
+const HEROES = [
+  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:110, atk:17, def:3, crit:.10 } },
+  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:100, atk:13, def:3, crit:.12, combo:.2, dodge:.10 } },
+  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:8 } },
+  { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
+];
