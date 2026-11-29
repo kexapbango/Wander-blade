@@ -1,0 +1,230 @@
+// ===== Step 3.9: encounter variety =====
+// Talking roles (NPC_H), places with nobody talking (PLACE_H), callbacks (run.cb), no-repeat (run.recent), choice flags (run.flags).
+// Text pools live in data.js (LINES, LORE, RIDDLES, FORTUNE, HINTS, PLACE). Loaded after adventure.js; everything here runs on demand.
+const lastPick = new Map();                                   // one array -> the last line picked from it
+function pickNR(a) { if (a.length < 2) return a[0]; let x, n = 0; do { x = pick(a); } while (x === lastPick.get(a) && ++n < 20); lastPick.set(a, x); return x; }
+const ln = (role, key) => pickNR(LINES[role][key]);
+const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const noteSeen = id => { run.recent = (run.recent || []).concat(id).slice(-T.RECENT_N); };   // the same role/place never shows twice within the last few
+const addCb = (id, fx, a, b, extra) => { run.cb = run.cb || []; run.cb.push(Object.assign({ id, fx, day: run.day + ri(a, b) }, extra)); };   // something comes back a few days later
+const nextNode = () => run.plan[run.node + 1];
+const CB_ROLES = ['fedReturn', 'faithAgain', 'valkTeaser'];                 // roles that only come back as callbacks
+const POOL_ROLES = ['ambush', 'sleeper', 'challenger'];       // these can fight, so the creature comes from the arc's pool
+const QUIET = ['sleeper', 'stare'];                            // no greeting wave
+const ROLE_OK = {                                              // roles that can only be rolled when they make sense
+  swapper: () => S.bag.length > 0,
+  fortune: () => { const n = nextNode(); return !!n && !n.seen && n.t === '?'; },
+};
+function rollRole() {
+  const bad = run.recent || [], ok = NPC_ROLES.filter(([id]) => !bad.includes(id) && (!ROLE_OK[id] || ROLE_OK[id]()));
+  const tot = ok.reduce((s, r) => s + r[1], 0); let x = Math.random() * tot;
+  for (const [id, w] of ok) if ((x -= w) < 0) return id;
+  return ok[0][0];
+}
+
+// ---------- rewards ----------
+function payCoins(base) {                                      // a coin reward with some spread; 3% of the time it is Lucky (x3)
+  const p = stats(), lk = Math.random() < T.LUCKY;
+  let c = base * rnd(.8, 1.3) * T.COIN_MUL * (1 + .5 * S.arc) * p.coinMul; if (lk) c *= 3;
+  c = Math.max(1, Math.round(c)); gain(c, 0); Scene.float('+' + c, '#ffd23f', 'hero', lk); if (lk) Scene.float('Lucky!', '#ffd23f', 'hero', true); GSFX('coin');
+  return { c, lk };
+}
+async function giveReward(big, noFood) {                       // a random thank-you: coins / fruit / a short buff / (big) a skill pick
+  const r = Math.random(), f = noFood ? 0 : .3;
+  if (r < .45) { const { c, lk } = payCoins(big ? 24 : 12); log(`+${c} coins${lk ? '. Lucky!' : '.'}`, 'good'); }
+  else if (r < .45 + f) { log(findFood(big ? 2 : 1) || 'Nothing fits in your backpack.', 'good'); }
+  else if (r < (big ? .9 : 1)) { const b = Math.random() < .5 ? ['atk', 1.15, '+15% ATK'] : ['def', 1.2, '+20% DEF']; buff(b[0], b[1], 3, `A boost: ${b[2]} for the next 3 fights.`); }
+  else await sc(chooseCard());
+}
+function takeFruit(s) { if (--s.n <= 0) S.bag.splice(S.bag.indexOf(s), 1); renderBag(); save(); }
+const aOf = n => (/^[AEIOU]/.test(n) ? 'an ' : 'a ') + n;
+const enemyFor = (x, intro) => { const e = makeEnemy(x.key, 'fight'); e.intro = intro; return e; };
+
+// ---------- talking roles ----------
+// each handler gets x = { N (name), c (creature), a (arc), key (pool creature id), bye(line, cls, quiet), cb (the callback that brought it, if any) }
+const NPC_H = {
+  async hungry(x) {
+    Scene.say(ln('hungry', 'say'), 'enemy', 3);
+    const fruit = S.bag.slice().sort((a, b) => FOODS[a.id].hunger - FOODS[b.id].hunger)[0];       // you give the least filling fruit you carry
+    const i = await sc(talk(x.N, ln('hungry', 'ask'), fruit ? [{ label: `Give a fruit (${FOODS[fruit.id].name})` }, { label: 'Sorry, no', cls: 'grey' }] : [{ label: 'Sorry, I have nothing', cls: 'grey' }]));
+    if (fruit && i === 0) {
+      takeFruit(fruit); Scene.say(ln('hungry', 'thanks'), 'enemy', 2.5); log(`You give them ${aOf(FOODS[fruit.id].name)}.`);
+      if (Math.random() >= .5) await giveReward(false, true);                      // half the time it is just thanks
+      if (Math.random() < .5) addCb('fedReturn', x.c.fx, 2, 4);                   // and they may find you again later
+      await x.bye('', '', true);
+    } else await x.bye(ln('hungry', 'refuse'), 'muted', true);                     // refusing is neutral, and they never come back
+  },
+  async fedReturn(x) {
+    Scene.say(ln('fedReturn', 'say'), 'enemy', 3);
+    await sc(talk(x.N, ln('fedReturn', 'ask'), [{ label: 'Accept the gift' }]));
+    await giveReward(true); await x.bye('', '', true);
+  },
+  async faith(x) {
+    Scene.say(ln('faith', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('faith', 'ask'), [{ label: 'Yes, I do' }, { label: "No, I don't" }])), ans = i === 0 ? 'yes' : 'no';
+    run.flags.faith = ans; const r = ln('faith', 'react'); Scene.say(r, 'enemy', 2.6);
+    await x.bye(`You answer: "${ans === 'yes' ? 'Yes.' : 'No.'}" They say ${r}`, 'muted', true);       // neither answer gives anything
+    if (Math.random() < .4) addCb('faithAgain', x.c.fx, 3, 5, { ans });
+  },
+  async faithAgain(x) {
+    const was = (x.cb && x.cb.ans) || run.flags.faith || 'yes';
+    Scene.say(ln('faith', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('faith', was === 'yes' ? 'againYes' : 'againNo'), [{ label: 'Yes, I do' }, { label: "No, I don't" }])), now = i === 0 ? 'yes' : 'no';
+    run.flags.faith = now; const r = ln('faith', now === was ? 'same' : 'changed'); Scene.say(r, 'enemy', 2.6);
+    await x.bye(`You answer: "${now === 'yes' ? 'Yes.' : 'No.'}" They say ${r}`, 'muted', true);
+  },
+  async storyteller(x) {
+    Scene.say(ln('storyteller', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('storyteller', 'ask'), [{ label: 'Listen' }, { label: 'Move on', cls: 'grey' }]));
+    if (i === 0) { const s = pickNR(LORE); Scene.say('...', 'enemy', 2); log('"' + s + '"'); await wait(900); await x.bye('You thank them for the story.', 'muted'); }
+    else await x.bye('You walk on.', 'muted');
+  },
+  async sleeper(x) {
+    Scene.say(ln('sleeper', 'say'), 'enemy', 4);
+    const i = await sc(talk(x.N, ln('sleeper', 'ask'), [{ label: 'Wake it up' }, { label: 'Sneak past', cls: 'grey' }]));
+    if (i !== 0) return x.bye(ln('sleeper', 'sneak'), 'muted', true);
+    const r = Math.random();
+    if (r < .45) { Scene.say('Oh! Thanks for waking me!', 'enemy', 2.5); log(ln('sleeper', 'gift')); await giveReward(false); await x.bye('', '', true); }
+    else if (r < .8) { Scene.say('GRRR!', 'enemy', 2); Scene.hurt('enemy', false); await wait(600); return fight(enemyFor(x, ln('sleeper', 'mad')), true); }
+    else await x.bye(ln('sleeper', 'roll'), 'muted', true);
+  },
+  async thief(x) {
+    Scene.say(ln('thief', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('thief', 'ask'), [{ label: 'Chat a while' }, { label: 'Keep walking', cls: 'grey' }]));
+    if (i !== 0) return x.bye('You keep walking.', 'muted');
+    await wait(500);
+    if (Math.random() < .7) {                                                      // something is missing: a few coins, or a fruit
+      const cmax = Math.round(rnd(6, 12) * T.COIN_MUL * (1 + .5 * x.a)), coins = Math.min(S.coins, cmax);
+      if (coins > 0 && (Math.random() < .6 || !S.bag.length)) { spend(coins); Scene.float('-' + coins, '#ff6b6b', 'hero'); GSFX('hurt'); Scene.say('Bye now!', 'enemy', 2); await x.bye(`You say goodbye... and feel a little lighter. ${coins} coins are gone!`, 'warn', true); }
+      else if (S.bag.length) { const s = pick(S.bag), n = FOODS[s.id].name; takeFruit(s); GSFX('hurt'); Scene.say('Bye now!', 'enemy', 2); await x.bye(`You say goodbye... and feel a little lighter. Your ${n} is gone!`, 'warn', true); }
+      else await x.bye(ln('thief', 'empty'), 'muted', true);
+    } else await x.bye(ln('thief', 'clean'), 'muted', true);
+  },
+  async swapper(x) {
+    Scene.say(ln('swapper', 'say'), 'enemy', 3);
+    if (!S.bag.length) { await sc(talk(x.N, ln('swapper', 'none'), [{ label: 'Never mind', cls: 'grey' }])); return x.bye('', '', true); }
+    const i = await sc(talk(x.N, ln('swapper', 'ask'), [{ label: 'Swap a random fruit' }, { label: 'No thanks', cls: 'grey' }]));
+    if (i !== 0) return x.bye('You decline.', 'muted');
+    const units = []; S.bag.forEach(s => { for (let k = 0; k < s.n; k++) units.push(s); });
+    const s = pick(units), old = s.id; let nw = rollFood(); if (nw === old) nw = rollFood();
+    takeFruit(s); addFood(nw, 1); GSFX('magic'); Scene.float('Swap!', '#7be07b', 'hero'); save();
+    await x.bye(`You hand over ${aOf(FOODS[old].name)} and get ${aOf(FOODS[nw].name)} back.` + (FOODS[nw].hunger > FOODS[old].hunger ? ' A good deal!' : FOODS[nw].hunger < FOODS[old].hunger ? ' Hmm, a worse one.' : ''), 'good');
+  },
+  async fortune(x) {
+    Scene.say(ln('fortune', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('fortune', 'ask'), [{ label: 'Look ahead' }, { label: 'No thanks', cls: 'grey' }]));
+    if (i !== 0) return x.bye('You prefer surprises.', 'muted');
+    const n = nextNode();
+    if (n && n.t === '?') { n.seen = true; drawTrack(); GSFX('magic'); await x.bye('Your fortune: next, ' + FORTUNE[n.real], 'good', true); }
+    else await x.bye(pickNR(LINES.fortune.none), 'muted', true);
+  },
+  async challenger(x) {
+    Scene.say(ln('challenger', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('challenger', 'ask'), [{ label: 'Accept the duel' }, { label: 'Decline', cls: 'grey' }]));
+    if (i !== 0) return x.bye(ln('challenger', 'decline'), 'muted', true);
+    Scene.say('Come on!', 'enemy', 2); Scene.hurt('enemy', false); await wait(600);
+    if (!await fight(enemyFor(x, `The ${x.c.name} draws a weapon. The duel begins!`), true)) return false;
+    const { c, lk } = payCoins(18); log(`They hand over the purse as promised. +${c} coins${lk ? '. Lucky!' : '.'}`, 'good'); await wait(600); return true;
+  },
+  async riddler(x) {
+    Scene.say(ln('riddler', 'say'), 'enemy', 3);
+    const r = pickNR(RIDDLES), opts = [r.a].concat(r.w).sort(() => Math.random() - .5);
+    const i = await sc(talk(x.N, r.q, opts.map(o => ({ label: o }))));
+    if (opts[i] === r.a) { Scene.say(ln('riddler', 'right'), 'enemy', 2.5); await giveReward(false); await x.bye('', '', true); }
+    else { Scene.say(ln('riddler', 'wrong'), 'enemy', 2.5); await x.bye(`Wrong! The answer was: ${r.a}.`, 'muted', true); }
+  },
+  async lost(x) {
+    Scene.say(ln('lost', 'say'), 'enemy', 3);
+    const i = await sc(talk(x.N, ln('lost', 'ask'), [{ label: 'Left' }, { label: 'Right' }, { label: "I'm not sure", cls: 'grey' }]));
+    if (i === 2) return x.bye(ln('lost', 'unsure'), 'muted', true);
+    if (Math.random() < .5) { Scene.say(ln('lost', 'right'), 'enemy', 2.5); await giveReward(false); await x.bye('', '', true); }
+    else await x.bye(ln('lost', 'wrong'), 'muted', true);
+  },
+  async stare(x) {                                                                 // no choices, no reward: it looks at you and leaves
+    Scene.say(ln('stare', 'say'), 'enemy', 2.4); log(ln('stare', 'act'), 'muted'); await wait(2400);
+    return x.bye('', '', true);
+  },
+};
+
+// ---------- places: encounters with nobody talking ----------
+const PLACE_H = {
+  crossroads: { w: 3, async f() {                                                  // three blind paths with different outcomes
+    const outs = ['coins', 'fruit', 'quiet', 'fight', 'trap'].sort(() => Math.random() - .5).slice(0, 3);
+    const i = await sc(talk('', pickNR(PLACE.crossroads.ask), PLACE.crossroads.paths.map(l => ({ label: l }))));
+    const o = outs[i];
+    if (o === 'coins') { await event('treasure'); return true; }
+    if (o === 'fruit') { await event('berries'); return true; }
+    if (o === 'trap') { await event('trap'); return true; }
+    if (o === 'fight') { log(PLACE.crossroads.fight, 'warn'); return fight(makeEnemy(pick(stage(S.arc).pool), 'fight')); }
+    log(pickNR(PLACE.crossroads.quiet), 'muted'); await wait(700); return true;
+  } },
+  bridge: { w: 3, async f() {                                                      // detour costs hunger, pushing through costs HP
+    const v = pick(PLACE.bridge), p = stats(), hp = Math.max(1, Math.round(p.maxhp * .1));
+    const i = await sc(talk('', v.ask, [{ label: 'Take the long way (-12 hunger)' }, { label: `Push through (-${hp} HP)`, off: S.hp <= hp + 1 }]));
+    if (i === 0) { S.hunger = Math.max(0, S.hunger - 12); Scene.float('-12 hunger', '#ffb27f', 'hero'); log(v.detour, 'muted'); }
+    else { S.hp = Math.max(1, S.hp - hp); Scene.hurt('hero', false); Scene.float('-' + hp, '#ff6b6b', 'hero'); GSFX('hurt'); log(v.push, 'warn'); }
+    showStats(); await wait(700); return true;
+  } },
+  camp: { w: 2, async f() {
+    const i = await sc(talk('', pickNR(PLACE.camp.ask), [{ label: 'Search it' }, { label: 'Leave it', cls: 'grey' }]));
+    if (i !== 0) { log('You leave it alone.', 'muted'); await wait(600); return true; }
+    const r = Math.random();
+    if (r < .5) { await event('treasure'); return true; }
+    if (r < .75) { log(pickNR(PLACE.camp.none), 'muted'); await wait(700); return true; }
+    log(PLACE.camp.fight, 'warn'); return fight(makeEnemy(pick(stage(S.arc).pool), 'fight'));
+  } },
+  well: { w: 2, async f() {                                                        // a coin for nothing, a blessing or a curse
+    const cost = Math.round(3 * (1 + .5 * S.arc));
+    const i = await sc(talk('', pickNR(PLACE.well.ask), [{ label: `Throw in ${cost} coins`, off: S.coins < cost }, { label: 'Walk on', cls: 'grey' }]));
+    if (i !== 0) { log('You leave the well alone.', 'muted'); await wait(600); return true; }
+    spend(cost); GSFX('coin'); const r = Math.random();
+    if (r < .5) log(pickNR(PLACE.well.nothing), 'muted');
+    else if (r < .8) { const b = pick([['atk', 1.2, '+20% ATK'], ['def', 1.25, '+25% DEF']]); log(pickNR(PLACE.well.good)); buff(b[0], b[1], 3, `${b[2]} for the next 3 fights.`); }
+    else { run.effects.push({ stat: 'def', mult: .85, fights: 2 }); GSFX('hurt'); log(pickNR(PLACE.well.bad) + ' -15% DEF for the next 2 fights.', 'warn'); }
+    showStats(); await wait(700); return true;
+  } },
+  weather: { w: 2, async f() {                                                     // no choice: a small effect on the next fights
+    const w = pick(PLACE.weather); run.effects.push({ stat: w.stat, mult: w.mult, fights: w.fights }); log(w.t, w.good ? 'good' : 'warn'); GSFX(w.good ? 'magic' : 'bump');
+    showStats(); await wait(900); return true;
+  } },
+  footprints: { w: 2, ok: () => !!nextNode(), async f() {                          // a vague hint about the next node (it stays a '?')
+    const n = nextNode(); log(pickNR(PLACE.footprints)); await wait(500); log(pickNR(HINTS[n.real] || HINTS.nothing), 'muted'); await wait(900); return true;
+  } },
+};
+async function place(force) {
+  const bad = run.recent || [], ids = Object.keys(PLACE_H).filter(id => !bad.includes(id) && (!PLACE_H[id].ok || PLACE_H[id].ok()));
+  const tot = ids.reduce((s, id) => s + PLACE_H[id].w, 0); let x = Math.random() * tot, id = ids[0];
+  for (const k of ids) if ((x -= PLACE_H[k].w) < 0) { id = k; break; }
+  if (force) id = force;
+  noteSeen(id); Scene.setWalking(false); await wait(250);
+  return (await PLACE_H[id].f()) !== false;
+}
+
+// ---------- Step 3.10d: the Valkyrie story, part 1: meeting her ----------
+// run.story = { id:'valkyrie', day, done } is rolled in newRun (Arc 1 only). On that day one node becomes her (valkPlan, called by planDay). She lies wounded; three plain buttons, each help costs something real.
+// Result goes to run.flags.valk: 'helped' | 'ignored'. A feather teaser (callback 'valkTeaser') follows 1-2 days after help. The boss entrance and the ending come in 3.10d-2.
+function valkPlan() {
+  const st = run.story; if (!st || st.done || run.day !== st.day) return;
+  const idx = run.plan.map((n, i) => i).filter(i => ['npc', 'place', 'nothing'].includes(run.plan[i].real));
+  const any = run.plan.map((n, i) => i).filter(i => !['boss', 'fight', 'elite'].includes(run.plan[i].real));
+  const pool = idx.length ? idx : any; if (pool.length) run.plan[pick(pool)].real = 'valk';
+}
+async function valkMeet() {
+  const st = run.story = run.story || { id: 'valkyrie', day: run.day, done: false }, p = stats();
+  Scene.showEnemy({ fx: 'valkyrie1', npc: true, maxhp: 1, lie: true, name: 'Valkyrie' });
+  log(ln('valk', 'meet'));
+  await sc(Scene.approach()); Scene.setWalking(false); await wait(500);
+  Scene.say(ln('valk', 'say'), 'enemy', 3.5);
+  const fruit = S.bag.slice().sort((a, b) => FOODS[a.id].hunger - FOODS[b.id].hunger)[0], drain = Math.floor(S.hp * .15);      // the drain is 15% of CURRENT HP, so it can never kill you
+  const opts = []; if (fruit) opts.push({ k: 'fruit', label: `Share a fruit (${FOODS[fruit.id].name})` });
+  opts.push({ k: 'drain', label: drain < 1 ? 'Let her draw your strength (you are too weak)' : `Let her draw your strength (-${drain} HP)`, off: drain < 1 }, { k: 'walk', label: 'Walk on', cls: 'grey' });
+  const i = await sc(talk('Valkyrie', ln('valk', 'ask'), opts)), k = i >= 0 ? opts[i].k : 'walk';
+  if (k === 'walk') { run.flags.valk = 'ignored'; st.done = true; log(ln('valk', 'leave'), 'muted'); await wait(900); return true; }
+  if (k === 'fruit') { takeFruit(fruit); log(`You share ${aOf(FOODS[fruit.id].name)} with her.`); }
+  else { S.hp = Math.max(1, S.hp - drain); Scene.float('-' + drain, '#ff6b6b', 'hero'); GSFX('magic'); log(`Her hand finds yours. You feel your strength drain away. -${drain} HP.`, 'warn'); }
+  showStats(); run.flags.valk = 'helped'; st.done = true;
+  await wait(500); Scene.rise(); GSFX('magic'); await wait(500); Scene.say(ln('valk', 'thanks'), 'enemy', 3); await wait(2600);
+  await sc(Scene.walkOut(true)); Scene.clearEnemy();                           // she runs off
+  addCb('valkTeaser', null, 1, 2); const cb = run.cb[run.cb.length - 1]; cb.day = Math.min(cb.day, daysInArc());     // the teaser comes before the boss day ends
+  save(); return true;
+}

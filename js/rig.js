@@ -8,8 +8,9 @@ const RIGS = {};
 const Rig = (() => {
   const IMGS = {};
   const T = 0, SP = 1, CV = 2, X = 3, Y = 4, AN = 5, SX = 6, SY = 7, AL = 8, PT = 9, PX = 10, PY = 11;   // key array fields
-  const imgs = id => IMGS[id] || (IMGS[id] = RIGS[id].parts.map(p => Object.assign(new Image(), { src: RIGS[id].dir + p.f })));
-  const ready = id => imgs(id).every(i => i.complete && i.naturalWidth);
+  const imgs = id => IMGS[id] || (IMGS[id] = RIGS[id].parts.map(p => Object.assign(new Image(), { onerror() { console.warn('Rig ' + id + ': missing part ' + RIGS[id].dir + p.f); }, src: RIGS[id].dir + p.f + '?v=' + VER })));
+  const ready = id => imgs(id).every(i => i.complete);             // finished loading (ok OR failed); failed parts are skipped in paint
+  const ok = i => i.complete && i.naturalWidth;
   const get = (id, an) => { const a = RIGS[id].anims; return a[an] || (an === 'run' && a.walk) || a.idle; };
 
   // local transform c (x,y,ang,sx,sy,a) inside parent p -> world
@@ -51,6 +52,7 @@ const Rig = (() => {
   function paint(ctx, id, objs, x, feet, face, S, alpha) {
     const m = RIGS[id], im = imgs(id);
     for (const o of objs) {
+      if (!ok(im[o.k[PT]])) continue;                                  // a missing part must not hide the whole creature
       const pt = m.parts[o.k[PT]], px = o.k[PX] == null ? pt.px : o.k[PX], py = o.k[PY] == null ? pt.py : o.k[PY];
       ctx.save(); ctx.globalAlpha = alpha * o.a;
       ctx.translate(x + face * o.x * S, feet - o.y * S); ctx.scale(face, 1); ctx.rotate(-o.ang * Math.PI / 180); ctx.scale(o.sx * S, o.sy * S);

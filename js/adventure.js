@@ -13,69 +13,107 @@ const T = {
   TURN_MS: 420,            // pause between turns in a fight
   DEF_K: 60,               // damage reduction = DEF / (DEF + DEF_K)
   GROUND_IDLE: .62, GROUND_RUN: .47,
+  ARC_DAYS: [[3, 6], [5, 10], [6, 12]],   // arc length is random (min..max days, inclusive), rolled per run, per arc (index = stage); looped arcs reuse it
+  // what a '?' node turns out to be (weights). quiet = nothing happens. Guardrails per day are in planDay().
+  ENC: { fight: 28, npc: 22, loot: 10, berries: 6, trap: 6, elite: 5, nothing: 11, place: 12 },   // place = Step 3.9: nobody talks (crossroads, bridge, well...)
+  RECENT_N: 3, LUCKY: .03,   // the same role/place never shows twice within the last RECENT_N; 3% of coin rewards are Lucky (x3)
+  DAY_MIN_FIGHTS: 2, DAY_MIN_NPC: 1, DAY_MAX_ELITE: 1, MAX_SAME_IN_ROW: 2,
+  XP_MUL: 1.5,
+  COIN_MUL: 3,             // Step 3.8c: all coin income (fights, treasure, camp tips) x3 to match the cheaper upgrade costs
+  COIN_ARC: .5,            // normal fights pay +50% per arc (Arc 2 x1.5, Arc 3 x2); bosses have their own numbers in data.js
+  BAG_SLOTS: 8, BAG_STACK: 5,   // backpack: slots, items per stack (each food type stacks on its own)
+  FOOD_DROP: .15, LOOT_FOOD: .4, // chance an enemy drops a fruit / a treasure also holds one
+  LOSE_FOOD: .25,           // defeated: each carried fruit has this chance to be lost             // fewer fights per day since Step 3.5, so each fight gives more EXP
 };
-const daysInArc = a => 3 + a;                 // arcs get longer
+const rollArcDays = a => { const r = T.ARC_DAYS[a % STAGES.length] || T.ARC_DAYS[T.ARC_DAYS.length - 1]; return r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)); };
+const daysInArc = () => (run && run.arcDays) || 3;   // old saves without arcDays: 3 days
 const xpNeed = lv => 15 + lv * 10;
 const stage = a => STAGES[a % STAGES.length];
 const tier = a => Math.floor(a / STAGES.length); // after the last arc the list loops, tougher
 const rnd = (a, b) => a + Math.random() * (b - a);
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
-const GSFX = n => { try { const a = new Audio('assets/sfx/sfx_' + n + '.ogg'); a.volume = .35; a.play().catch(() => {}); } catch (e) {} };
+const GSFX = n => { try { const a = new Audio('assets/sfx/sfx_' + n + '.ogg?v=' + VER); a.volume = .35; a.play().catch(() => {}); } catch (e) {} };
 const CARD_BY_ID = Object.fromEntries(CARD_POOL.map(c => [c.id, c]));
 
-const DBG = { win: false };
+const DBG = { win: false, ally: null };      // ally = an ALLIES id that joins the NEXT fight (debug menu)
 // ---------- save ----------
 const SAVE_KEY = 'wanderblade_v3';
 let S = null; try { S = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) {}
 S = S || { coins: 0, junk: 0, arc: 0, run: null, t: Date.now() };
+// HP and hunger are permanent (not part of a run) since Step 3.6; old saves take them from the run in progress
+if (S.hunger == null) S.hunger = S.run && S.run.hunger != null ? S.run.hunger : 100;
+if (S.hp == null) S.hp = S.run && S.run.hp != null ? S.run.hp : null;   // null = full (set in showStats)
+S.bag = S.bag || [];
+S.up = S.up || {};
 const hero = () => HEROES.find(h => h.id === S.hero) || HEROES[0];       // the selected hero (Equip tab)
-const heroBase = () => Object.assign({}, HERO_BASE, hero().base);
+const upOf = (hid, key) => {                    // b = levels bought, u = levels switched on (DEF: u = Physical side, m = Magical side)
+  const o = ((S.up[hid] || {})[key]) || (key === 'ab' ? { b: 1, u: 1 } : { b: 0, u: 0 });
+  return key === 'def' ? { b: o.b, u: o.u, m: o.m == null ? o.u : o.m } : o;      // old saves have no m: it starts equal to u
+};
+const upLocked = () => !!run;                    // Step 3.8b: while a run is active (adventuring OR resting) you can buy, but not switch levels off/on
+function heroBase(h = hero()) {                 // base stats + Upgrade tab (core % of this hero's base, then its specials)
+  const p = Object.assign({}, HERO_BASE, h.base);
+  for (const k in UP_CORE) { const c = UP_CORE[k], o = upOf(h.id, k);
+    if (c.flat) { p.def += c.flat * o.u; p.mdef += c.flat * o.m; } else p[c.stat] *= 1 + c.per * o.u; }        // DEF is flat and hybrid: Physical and Magical have their own switched-on levels
+  if (h.atkDef) { const a = upOf(h.id, 'atk').u; p.def += h.atkDef * a; p.mdef += h.atkDef * a; }          // Blade Warden: ATK upgrades also give hybrid DEF
+  for (const k of h.sp || []) UP_SPECIAL[k].f(p, upOf(h.id, k).u);
+  if (h.ab) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5
+  return p;
+}
 let resetting = false;
 function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
 let run = S.run, mode = 'idle', paused = false, busy = false;
+if (run) { run.flags = run.flags || {}; run.cb = run.cb || []; run.recent = run.recent || []; }     // old saves (Step 3.9 fields)
 
 // ---------- hero stats for this run (base + cards + temporary event effects) ----------
 function stats() {
   const p = heroBase();
-  if (run) {
-    for (const id in run.cards) for (let i = 0; i < run.cards[id]; i++) CARD_BY_ID[id].f(p);
-    for (const e of run.effects) p[e.stat] *= e.mult;
+  if (run) {          // cards and effects are hybrid: replay them on a copy that carries Magical DEF as its `def`, then read it back
+    const q = Object.assign({}, p, { def: p.mdef });
+    for (const t of [p, q]) {
+      for (const id in run.cards) for (let i = 0; i < run.cards[id]; i++) CARD_BY_ID[id].f(t);
+      for (const e of run.effects) t[e.stat] *= e.mult;
+    }
+    p.mdef = q.def;
   }
   p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); return p;      // dodge is capped at 55%
 }
-const heal = (amt, p = stats()) => { run.hp = Math.min(p.maxhp, run.hp + amt); };
+const heal = (amt, p = stats()) => { S.hp = Math.min(p.maxhp, S.hp + amt); };
 
 // ---------- UI ----------
 const ICON = {
-  '?': '?', event: '!',
+  '?': '?', event: '!', nothing: '·',
+  npc: '<svg viewBox="0 0 20 20"><path d="M3 3h14a1 1 0 011 1v9a1 1 0 01-1 1H9l-4 4v-4H3a1 1 0 01-1-1V4a1 1 0 011-1z"/></svg>',
   fight: '<svg viewBox="0 0 20 20"><path d="M3 2l2 0 8 8-2 2-8-8zM17 2h-2l-8 8 2 2 8-8zM4 14l2 2-2 2-2-2zM16 14l-2 2 2 2 2-2z"/></svg>',
   loot:  '<svg viewBox="0 0 20 20"><path d="M2 8a8 5 0 0116 0zM2 9h16v8H2z"/></svg>',
   boss:  '<svg viewBox="0 0 20 20"><path d="M10 2a7 7 0 00-7 7c0 2.5 1.3 4.2 3 5v3h8v-3c1.7-.8 3-2.5 3-5a7 7 0 00-7-7zM7 8.5a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2zm6 0a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2z"/></svg>',
 };
 ICON.elite = ICON.boss;
-const kindIcon = r => r === 'fight' || r === 'elite' || r === 'boss' ? r : r === 'loot' ? 'loot' : 'event';
+const kindIcon = r => r === 'fight' || r === 'elite' || r === 'boss' || r === 'npc' || r === 'nothing' ? r : r === 'loot' ? 'loot' : 'event';
 function drawTrack() {
   if (!run) return; const p = stats();
   $('tDay').textContent = run.day; $('day').textContent = run.day;
   $('nodes').innerHTML = run.plan.map((n, i) => {
-    const show = n.t === '?' && p.scout ? kindIcon(n.real) : n.t;
+    const show = n.t === '?' && (p.scout || n.seen) ? kindIcon(n.real) : n.t;
     return `<span class="node ${n.t === 'boss' ? 'boss' : n.t === 'elite' ? 'elite' : ''} ${i < run.node ? 'done' : i === run.node ? 'cur' : ''}">${ICON[show]}</span>`;
   }).join('');
 }
+const r1 = x => Math.round(x * 10) / 10;
 function showStats() {
   const p = stats(), r = run;
-  if (r) r.hp = Math.min(r.hp, p.maxhp);
-  const hp = r ? Math.max(0, Math.ceil(r.hp)) : p.maxhp;
+  if (S.hp == null) S.hp = p.maxhp; S.hp = Math.min(S.hp, p.maxhp);          // HP carries over between runs (capped at the current max)
+  const hp = Math.max(0, Math.ceil(S.hp));
   $('sLv').textContent = r ? r.lv : 1; $('sXp').style.width = r ? (100 * r.xp / xpNeed(r.lv)) + '%' : '0%';
-  $('sAtk').textContent = Math.round(p.atk * (r && r.hp < p.maxhp * .5 ? 1 + p.berserk : 1)); $('sDef').textContent = Math.round(p.def);
+  $('sAtk').textContent = Math.round(p.atk * (r && S.hp < p.maxhp * .5 ? 1 + p.berserk : 1)); $('sDef').textContent = Math.round(p.def) === Math.round(p.mdef) ? Math.round(p.def) : Math.round(p.def) + '/' + Math.round(p.mdef);
   $('sHp').textContent = hp + '/' + p.maxhp; $('sHpBar').style.width = (100 * hp / p.maxhp) + '%';
-  const hu = r ? r.hunger : 100;
+  const hu = Math.max(0, Math.min(100, S.hunger)), hut = Math.floor(hu) + '/100';
+  $('rHungerT').textContent = hut; $('hungerT').textContent = hut;
   Scene.heroHp(hp, p.maxhp, !!r && mode === 'run');
   $('rHunger').style.width = hu + '%'; $('rHunger').classList.toggle('empty', hu <= 0);
   $('rCoins').textContent = r ? r.coins : 0; $('rJunk').textContent = r ? r.junk : 0;
   $('hunger').style.width = hu + '%'; $('coins').textContent = S.coins; $('junk').textContent = S.junk;
-  { const b = heroBase(); $('stats').innerHTML = `<span>HP ${b.maxhp}</span><span>ATK ${b.atk}</span><span>DEF ${b.def}</span>`; }
+  { const b = heroBase(); $('stats').innerHTML = `<span>HP ${b.maxhp}</span><span>ATK ${b.atk}</span><span>DEF ${r1(b.def)}</span><span>MDEF ${r1(b.mdef)}</span>`; }
 }
 function log(text, cls) {
   const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls;
@@ -128,11 +166,18 @@ async function sc(p) { const id = run && run.id, v = await p; if (!run || run.id
 
 // ---------- day plan ----------
 function planDay() {
-  // ~3 fights a day + 3 other slots (? / event / loot), shuffled; each day ends with a tough fight, the arc's last day with its boss
-  const last = run.day >= daysInArc(S.arc);
-  const slots = ['fight', 'fight', 'fight', pick(['?', 'event']), pick(['?', 'loot']), pick(['?', 'event', 'loot'])].sort(() => Math.random() - .5);
-  run.plan = slots.map(t => ({ t, real: t === '?' ? pick(['fight', 'loot', 'berries', 'trap', 'npc', 'npc', 'nothing']) : t === 'event' ? pick(['berries', 'trap', 'npc']) : t }));
-  run.plan.push(last ? { t: 'boss', real: 'boss' } : { t: 'elite', real: 'elite' });
+  // every node is a '?' (weighted roll from T.ENC) with guardrails; only the arc's last day ends with the (visible) boss
+  const last = run.day >= daysInArc(), n = T.NODES_PER_DAY - (last ? 1 : 0);
+  const keys = Object.keys(T.ENC), tot = keys.reduce((s, k) => s + T.ENC[k], 0);
+  const roll = () => { let x = Math.random() * tot; for (const k of keys) if ((x -= T.ENC[k]) < 0) return k; return keys[0]; };
+  const okDay = d => { const c = k => d.filter(r => r === k).length;
+    if (c('fight') + c('elite') < T.DAY_MIN_FIGHTS || c('npc') < T.DAY_MIN_NPC || c('elite') > T.DAY_MAX_ELITE) return false;
+    for (let i = T.MAX_SAME_IN_ROW; i < d.length; i++) if (d.slice(i - T.MAX_SAME_IN_ROW, i + 1).every(r => r === d[i])) return false;
+    return true; };
+  let d; for (let i = 0; i < 500; i++) { d = Array.from({ length: n }, roll); if (okDay(d)) break; }
+  run.plan = d.map(real => ({ t: '?', real }));
+  if (last) run.plan.push({ t: 'boss', real: 'boss' });
+  valkPlan();
 }
 
 // ---------- fights ----------
@@ -140,43 +185,104 @@ function makeEnemy(key, kind) {
   const d = ENEMIES[key], a = S.arc, day = run.day, el = kind === 'elite', tr = 1 + .8 * tier(a);
   const hm = (1 + .1 * (day - 1)) * (el ? 1.5 : 1) * tr, am = (1 + .06 * (day - 1)) * (el ? 1.25 : 1) * tr;
   return { name: (el ? 'Big ' : '') + (d.name || key[0].toUpperCase() + key.slice(1)), fx: d.fx, elite: el, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
-    atk: d.atk * am, def: (d.def || 0) * tr, combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr), coin: d.coin * (el ? 2 : 1) * tr,
+    atk: d.atk * am, def: (d.def || 0) * tr, mdef: (d.mdef == null ? d.def || 0 : d.mdef) * tr, dtype: d.dtype || 'phys', combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr * T.XP_MUL), coin: d.coin * (el ? 2 : 1) * tr * (1 + T.COIN_ARC * (a % STAGES.length)),
     intro: (el ? 'A big one! ' : '') + pick(d.intro), boss: false };
 }
 function makeBoss() {
   const b = stage(S.arc).boss, tr = 1 + .8 * tier(S.arc);
-  return { name: b.name, fx: b.fx, sc: b.sc, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, combo: b.combo || 0,
-    xp: Math.round(b.xp * tr), coin: b.coin * tr, intro: b.name + ' blocks the road!', boss: true };
+  return { name: b.name, fx: b.fx, sc: b.sc, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, mdef: (b.mdef == null ? b.def || 0 : b.mdef) * tr, dtype: b.dtype || 'phys', combo: b.combo || 0, abil: b.abil || null,
+    xp: Math.round(b.xp * tr * T.XP_MUL), coin: b.coin * tr, intro: b.name + ' blocks the road!', boss: true };
 }
 const reduce = (atk, def, pen) => { const d = Math.max(0, def * (1 - pen)); return atk * (1 - d / (d + T.DEF_K)); };
+// damage type: 'phys' is cut by Physical DEF, 'mag' by Magical DEF, 'hyb' (hybrid) is half and half
+const reduceT = (atk, pd, md, type, pen) => type === 'mag' ? reduce(atk, md, pen) : type === 'hyb' ? (reduce(atk, pd, pen) + reduce(atk, md, pen)) / 2 : reduce(atk, pd, pen);
+const DMG_COL = { phys: '#ff6b6b', mag: '#b57bff', hyb: '#e58bd8' };
 
-async function heroAttack(e, p, st) {
+async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step): no shot count, no combo, no extras
   if (DBG.win) { DBG.win = false; e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
-  st.attacks++;
-  let atk = p.atk * (run.hp < p.maxhp * .5 ? 1 + p.berserk : 1);
-  if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
-  const crit = Math.random() < p.crit; if (crit) atk *= p.critDmg;
-  const dmg = Math.max(1, Math.round(reduce(atk * rnd(.9, 1.1), e.def, p.pen)));
-  await sc(Scene.attack('hero'));
-  e.hp -= dmg; Scene.hurt('enemy', crit); Scene.enemyHp(e.hp, e.maxhp); GSFX('bump');
-  Scene.float(dmg + (crit ? '!' : ''), crit ? '#ffd23f' : '#ffffff', 'enemy', crit);
+  let atk = p.atk * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1), charged = false;
+  if (st.resolve && p.resolve) atk *= 1 + st.resolve * p.resolve.pct;      // Iron Resolve (Blade Warden)
+  if (free) atk *= free.mul;
+  else {
+    st.attacks++;
+    if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
+    if (p.opening && st.attacks === 1) atk *= 1 + p.opening;           // Opening Shot (Forest Archer special)
+    if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; atk *= 1 + p.eagle.mul; Scene.float('Eagle Eye!', '#ffd23f', 'hero'); }   // charged arrow, always crits
+  }
+  const crit = charged || Math.random() < p.crit; if (crit) atk *= p.critDmg;
+  const t = (e.mins || []).find(m => m.hp > 0) || e, id = t.id || 'enemy';      // a living minion is always the target first (decoy), then the boss
+  const dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), t.def, t.mdef, p.atype, p.pen)));
+  await sc(Scene.attack('hero', t.off || 0));
+  t.hp -= dmg; Scene.hurt(id, crit); GSFX('bump');
+  if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
+  Scene.float(dmg + (crit ? '!' : ''), crit ? '#ffd23f' : '#ffffff', id, crit);
+  if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
   if (p.steal) { heal(dmg * p.steal, p); showStats(); }
 }
-async function enemyAttack(e, p, st) {
-  await sc(Scene.attack('enemy'));
-  if (Math.random() < p.dodge) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump'); return; }
-  let dmg = reduce(e.atk * rnd(.9, 1.1), p.def, 0) * p.dmgTaken;
+async function enemyAttack(e, p, st, src, who) {       // src = who hits (the boss by default; a minion in Step 3.10c), who = its scene id
+  src = src || e; who = who || 'enemy';
+  await sc(Scene.attack(who));
+  if (Math.random() < p.dodge) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump');
+    if (p.shadow) {                                                                          // Shadow Step (Knife Scout): free counter knives
+      await wait(250); Scene.float('Shadow Step!', '#c9a8ff', 'hero');
+      for (let i = 0; i < p.shadow.knives && e.hp > 0; i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul }); }
+    }
+    return; }
+  const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; let dmg = reduceT(raw, p.def, p.mdef, et, 0) * p.dmgTaken;
   if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
-  dmg = Math.max(1, Math.round(dmg)); run.hp -= dmg;
-  Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float('-' + dmg, '#ff6b6b', 'hero'); GSFX('hurt');
+  const blocked = Math.random() < p.block; if (blocked) dmg *= .5;                         // Block (Blade Warden special)
+  if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
+  dmg = Math.max(1, Math.round(dmg)); S.hp -= dmg;
+  if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }     // Iron Resolve: +ATK per hit taken this fight
+  Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float('-' + dmg + (blocked ? ' Block' : ''), blocked ? '#9fd0ff' : DMG_COL[et], 'hero'); GSFX('hurt');
+  if (S.hp > 0 && p.swChance && Math.random() < p.swChance) {                            // Second Wind: heal 40% of the raw hit (before DEF/block)
+    const h = Math.round(raw * p.swHeal); heal(h, p); await wait(150); Scene.float('+' + h, '#7be07b', 'hero');
+  }
   if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp, e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); }
   showStats();
 }
-async function fight(e, planted) {        // planted = the creature is already standing there (an ambusher): it just turns hostile
+// ---------- allies + enemy targeting (Step 3.10a) ----------
+// team = [{ id, def (ALLIES entry), slot, hp, max, atk, down }], built from the hero's stats when the fight starts. With no ally in the team nothing below runs: fights are exactly as before.
+async function allyAttack(t, a) {          // an ally's normal hit: its ATK against the target's Physical DEF; t = the boss/enemy, or a minion (Step 3.10c: minions first)
+  const id = t.id || 'enemy'; await sc(Scene.attack('ally' + a.slot, t.off || 0));
+  const dmg = Math.max(1, Math.round(reduceT(a.atk * rnd(.9, 1.1), t.def, t.mdef, 'phys', 0)));
+  t.hp -= dmg; Scene.hurt(id, false); if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp); GSFX('bump'); Scene.float(dmg, '#bfe3ff', id);
+  if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`${a.def.name} takes down the ${t.name}!`, 'good'); }
+}
+async function enemyAttackAlly(e, a, src, who) {     // the enemy (or a minion) runs to the ally (past the hero) and hits it
+  src = src || e; who = who || 'enemy';
+  await sc(Scene.attack(who, a.def.off));
+  const et = src.dtype || 'phys', dmg = Math.max(1, Math.round(reduceT(src.atk * (src.mul || 1) * rnd(.9, 1.1), a.df, a.mdf, et, 0)));
+  a.hp = Math.max(0, a.hp - dmg); Scene.allyHp(a.slot, a.hp, a.max); Scene.hurt('ally' + a.slot, dmg > a.max * .15); Scene.float('-' + dmg, DMG_COL[et], 'ally' + a.slot); GSFX('hurt');
+  if (a.hp <= 0) { a.down = true; await wait(250); Scene.allyDown(a.slot); Scene.float('Down!', '#ff9f9f', 'ally' + a.slot); log(`${a.def.name} is knocked down!`, 'warn'); }
+}
+async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a target by weight (threat); the hero is the only target when no ally is standing
+  const live = team.filter(a => !a.down);
+  if (!live.length) return enemyAttack(e, p, st, src, who);
+  let r = Math.random() * (p.threat + live.reduce((t, a) => t + a.def.threat, 0));
+  if ((r -= p.threat) < 0) return enemyAttack(e, p, st, src, who);
+  const a = live.find(x => (r -= x.def.threat) < 0) || live[live.length - 1];
+  if (p.guard && Math.random() < p.guard) { Scene.float('Guard!', '#9fd0ff', 'hero'); await wait(200); return enemyAttack(e, p, st, src, who); }      // Blade Warden steps in and takes the hit
+  return enemyAttackAlly(e, a, src, who);
+}
+async function fight(e, planted, allyIds) {   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
+  const ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).filter((id, i, l) => ALLIES[id] && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
+  if (!ids.length) return fightCore(e, planted, []);
+  const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; });
+  team.forEach(a => { Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
+  let ok = false;
+  try { ok = await fightCore(e, planted, team); return ok; }
+  finally {
+    if (ok) { if (team.some(a => a.down)) { team.forEach(a => a.down && Scene.allyUp(a.slot)); await wait(500); } Scene.removeAllies(); }       // after a win they get up and run off
+    else Scene.removeAllies('now');                                                                                                                       // defeat or abort: gone at once
+  }
+}
+const MIN_OFF = [205, -190];      // where a boss's minions stand: slot 0 behind the boss, slot 1 in front (units from the boss)
+async function fightCore(e, planted, team) {        // planted = the creature is already standing there (an ambusher): it just turns hostile
   if (planted) { Scene.turnHostile(e.maxhp); log(e.intro, 'warn'); }
   else { Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : ''); await sc(Scene.approach()); }
   Scene.setWalking(false); await wait(450);
-  const p = stats(), st = { attacks: 0, hitTaken: false };
+  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0 }, mins = []; e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
   for (let turn = 0; turn < 300; turn++) {
     // your turn: normal hits, each can start a combo chain
     for (let h = 0; h < p.hits && e.hp > 0; h++) {
@@ -185,24 +291,39 @@ async function fight(e, planted) {        // planted = the creature is already s
       if (h < p.hits - 1) await wait(220);
     }
     if (e.hp <= 0) break;
+    for (const a of team) { if (a.down || e.hp <= 0) continue; await wait(200); await allyAttack(mins.find(m => m.hp > 0) || e, a); }       // allies hit once each, after you; minions first
+    if (e.hp <= 0) break;
+    // minions (e.abil.minions): one is called each time the boss HP falls under the next threshold (one per round); it stands next to the boss and hits every round
+    const mn = e.abil && e.abil.minions, mu = mn ? mn.units.filter(u => !u.ally || team.length) : [];       // units flagged `ally` only come when you fight with an ally
+    if (mn && e.minUsed < mu.length && e.hp < e.maxhp * mn.at[e.minUsed]) {
+      const un = mu[e.minUsed], slot = e.minUsed++ % 2, mhp = Math.max(1, Math.round(e.base.maxhp * un.hp)), nm = (ENEMIES[un.key] || {}).name || 'minion';
+      const m = { id: 'min' + slot, slot, name: nm, off: MIN_OFF[slot], hp: mhp, maxhp: mhp, atk: e.base.atk * mn.atk, def: 0, mdef: 0, dtype: 'phys', mul: 1 }; mins.push(m);       // minions: no DEF, no combo, ATK = share of the boss's BASE ATK
+      Scene.addMinion(slot, { fx: un.fx, sc: un.sc, off: m.off, hp: mhp, max: mhp }); Scene.float('Backup!', '#ffb27f', 'enemy', true); log(`${e.name} calls a ${nm}!`, 'warn'); GSFX('magic'); await wait(650);
+    }
+    // boss abilities (data on the boss entry, e.abil): Enrage under a HP share, Heavy blow every Nth round (a warning first, then a multiplied first hit)
+    const ab = e.abil;
+    if (ab && ab.enrage && !e.enraged && e.hp < e.maxhp * ab.enrage.at) { e.enraged = true; e.atk *= 1 + ab.enrage.atk; Scene.float('Enraged!', '#ff6b3d', 'enemy', true); log(`${e.name} is enraged!`, 'warn'); GSFX('magic'); await wait(500); }
+    const heavy = ab && ab.heavy && (turn + 1) % ab.heavy.every === 0;
+    if (heavy) { Scene.float('Winds up...', '#ffb27f', 'enemy', true); log(`${e.name} winds up for a heavy blow!`, 'warn'); await wait(700); e.mul = ab.heavy.mul; }
     await wait(T.TURN_MS);
-    // enemy turn (some enemies combo too)
-    await enemyAttack(e, p, st);
-    if (run.hp > 0 && e.hp > 0 && Math.random() < e.combo) { await wait(200); Scene.float('Combo!', '#ffb27f', 'enemy'); await enemyAttack(e, p, st); }
-    if (run.hp <= 0 || e.hp <= 0) break;
+    // enemy turn (some enemies combo too); every hit picks its own target
+    await enemyHit(e, p, st, team); e.mul = 1;
+    if (S.hp > 0 && e.hp > 0 && Math.random() < e.combo) { await wait(200); Scene.float('Combo!', '#ffb27f', 'enemy'); await enemyHit(e, p, st, team); }
+    for (const m of mins) { if (m.hp <= 0 || S.hp <= 0 || e.hp <= 0) continue; await wait(200); await enemyHit(e, p, st, team, m, m.id); }       // each living minion hits once, picking its own target
+    if (S.hp <= 0 || e.hp <= 0) break;
     await wait(T.TURN_MS);
   }
-  if (run.hp <= 0) return false;
+  if (S.hp <= 0) { Scene.removeMinions(); return false; }
   // win
   Scene.killEnemy(); GSFX('coin');
-  const coins = Math.max(1, Math.round(e.coin * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
+  const coins = Math.max(1, Math.round(e.coin * T.COIN_MUL * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
-  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, +${e.xp} EXP`);
+  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, +${e.xp} EXP` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   showStats(); await wait(700);
   await gainXp(e.xp);
-  if (run.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
+  if (S.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
   return true;
 }
 function gain(c, j) { run.coins += c; run.junk += j; S.coins += c; S.junk += j; }   // loot is banked right away, so losing keeps it
@@ -268,12 +389,12 @@ const TRAVELERS = [
 async function event(type) {
   const p = stats(), a = S.arc;
   if (type === 'treasure') {
-    const c = Math.round(rnd(8, 16) * (1 + .5 * a) * p.coinMul), j = 1 + Math.floor(Math.random() * 2);
-    gain(c, j); Scene.float('+' + c, '#ffd23f', 'hero'); GSFX('gem'); log(pick(EVENTS.treasure) + ` +${c} coins, +${j} scrap.`);
+    const c = Math.round(rnd(8, 16) * T.COIN_MUL * (1 + .5 * a) * p.coinMul), j = 1 + Math.floor(Math.random() * 2);
+    gain(c, j); Scene.float('+' + c, '#ffd23f', 'hero'); GSFX('gem'); log(pick(EVENTS.treasure) + ` +${c} coins, +${j} scrap.` + (Math.random() < T.LOOT_FOOD ? ' ' + findFood(1) : ''));
   } else if (type === 'berries') {
-    heal(p.maxhp * .25, p); run.hunger = Math.min(100, run.hunger + 15); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); log(pick(EVENTS.berries) + ' (+25% HP, +15 hunger)');
+    const got = findFood(1 + (Math.random() < .5 ? 1 : 0)); GSFX('magic'); log(pick(EVENTS.berries) + ' ' + got);
   } else if (type === 'trap') {
-    const d = Math.max(1, Math.round(p.maxhp * .12)); run.hp = Math.max(1, run.hp - d);
+    const d = Math.max(1, Math.round(p.maxhp * .12)); S.hp = Math.max(1, S.hp - d);
     Scene.hurt('hero', true); Scene.float('-' + d, '#ff6b6b', 'hero'); GSFX('hurt'); log(pick(EVENTS.trap) + ` -${d} HP.`, 'warn');
   } else log(pick(EVENTS.nothing), 'muted');
   showStats(); await wait(600);
@@ -282,77 +403,85 @@ async function resolve(n) {
   if (n.real === 'fight' || n.real === 'elite') return fight(makeEnemy(pick(stage(S.arc).pool), n.real));
   if (n.real === 'boss') return fight(makeBoss());
   if (n.real === 'npc') return npcMeet();
+  if (n.real === 'valk') return npcMeet('valk');
+  if (n.real === 'place') return place();
   await event(n.real === 'loot' ? 'treasure' : n.real); return true;
 }
 
 // ---------- creatures that talk instead of fight (hidden role: the look of a creature never tells what it wants) ----------
 let talkRes = null;
 function talk(who, text, choices) {          // text + buttons in the panel; resolves with the index of the chosen button (-1 if cancelled)
-  $('talkTx').innerHTML = `<b>${who}:</b> ${text}`; $('talkBtns').innerHTML = '';
+  $('talkTx').innerHTML = (who ? `<b>${who}:</b> ` : '') + text; $('talkBtns').innerHTML = '';
   choices.forEach((c, i) => { const b = document.createElement('button'); b.className = 'cbtn ' + (c.cls || 'green'); b.textContent = c.label; b.disabled = !!c.off; b.onclick = () => { SFX('click_001'); closeTalk(i); }; $('talkBtns').appendChild(b); });
   document.body.classList.add('talk'); SFX('open_001');
   return new Promise(res => { talkRes = res; });
 }
 function closeTalk(i) { document.body.classList.remove('talk'); const r = talkRes; talkRes = null; if (r) r(i === undefined ? -1 : i); }
-const NPC_ROLES = [['merchant', 3], ['gift', 3], ['healer', 2], ['gambler', 2], ['shrine', 2], ['ambush', 2]];
+const NPC_ROLES = [['merchant', 3], ['gift', 3], ['healer', 2], ['gambler', 2], ['shrine', 2], ['ambush', 2],
+  ['hungry', 3], ['faith', 2], ['storyteller', 2], ['sleeper', 2], ['thief', 2], ['swapper', 2], ['fortune', 1], ['challenger', 2], ['riddler', 2], ['lost', 2], ['stare', 2]];   // Step 3.9 roles: handlers in js/encounters.js
 const cap = x => x[0].toUpperCase() + x.slice(1);
 const spend = c => { S.coins = Math.max(0, S.coins - c); };
 const buff = (stat, mult, fights, text) => { run.effects.push({ stat, mult, fights }); log(text, 'good'); GSFX('magic'); };
 async function npcMeet(force) {                  // force = a role id, for testing
-  const a = S.arc, tot = NPC_ROLES.reduce((x, r) => x + r[1], 0); let r = Math.random() * tot, role = NPC_ROLES[0][0];
-  for (const [id, w] of NPC_ROLES) if ((r -= w) < 0) { role = id; break; }
-  if (force) role = force;
+  const a = S.arc; run.cb = run.cb || []; run.flags = run.flags || {};
+  let role = force, cb = null;
+  if (!role) { const i = run.cb.findIndex(c => c.day <= run.day); if (i >= 0) { cb = run.cb.splice(i, 1)[0]; role = cb.id; } else role = rollRole(); }   // a callback that is due comes first
+  if (role === 'valk') return valkMeet();                                                           // Step 3.10d (js/encounters.js)
+  if (role === 'valkTeaser') { log(ln('valk', 'feather'), 'good'); await wait(1000); return true; }  // text only: a feather on the road
+  if (!CB_ROLES.includes(role)) noteSeen(role);
   let c, key = null;
-  if (role === 'ambush') { key = pick(stage(a).pool); c = { fx: ENEMIES[key].fx, name: (NPCS.find(n => n.fx === ENEMIES[key].fx) || { name: ENEMIES[key].name.toLowerCase() }).name }; }
+  if (POOL_ROLES.includes(role)) { key = pick(stage(a).pool); c = { fx: ENEMIES[key].fx, name: (NPCS.find(n => n.fx === ENEMIES[key].fx) || { name: ENEMIES[key].name.toLowerCase() }).name }; }
+  else if (cb && cb.fx) c = NPCS.find(n => n.fx === cb.fx) || pick(NPCS);
   else c = pick(NPCS);
   const N = cap(c.name), p = stats();
   Scene.showEnemy({ fx: c.fx, npc: true, maxhp: 1 });
   const an = (/^[aeiou]/.test(c.name) ? 'an ' : 'a ') + c.name;
-  log(pick([`${cap(an)} is waiting by the road.`, `You meet ${an} on the road.`, `${cap(an)} steps out and waves.`]));
+  log(pickNR((LINES[role] && LINES[role].meet) || LINES.meet).replace('{A}', cap(an)).replace('{a}', an));
   await sc(Scene.approach()); Scene.setWalking(false); await wait(300);
-  await sc(Scene.greet(1.1));
-  const bye = async (line, cls) => { if (line) log(line, cls || ''); showStats(); Scene.say(pick(['Safe travels!', 'Farewell, traveler.', 'Good luck out there.', 'See you on the road.']), 'enemy', 2); await wait(1300); };
+  if (!QUIET.includes(role)) await sc(Scene.greet(1.1));
+  const bye = async (line, cls, quiet) => { if (line) log(line, cls || ''); showStats(); if (!quiet) Scene.say(pickNR(LINES.bye), 'enemy', 2); await wait(quiet ? 1100 : 1300); };
+  if (NPC_H[role]) return (await NPC_H[role]({ N, c, p, a, key, bye, cb })) !== false;      // Step 3.9 roles (js/encounters.js); false = you lost a duel
   if (role === 'merchant') {
     const meal = Math.round(8 * (1 + .5 * a)), salve = Math.round(14 * (1 + .5 * a));
-    Scene.say('Fine wares, fair prices!', 'enemy', 3);
-    const i = await sc(talk(N, 'Hungry? Hurt? I sell what a traveler needs. <small>(Items and cards come later.)</small>',
-      [{ label: `Hot meal · ${meal} coins (+40 hunger)`, off: S.coins < meal }, { label: `Salve · ${salve} coins (+35% HP)`, off: S.coins < salve }, { label: 'No thanks', cls: 'grey' }]));
-    if (i === 0) { spend(meal); run.hunger = Math.min(100, run.hunger + 40); Scene.float('+40 hunger', '#7be07b', 'hero'); GSFX('coin'); await bye(`You buy a hot meal for ${meal} coins. +40 hunger.`); }
+    Scene.say(ln('merchant', 'say'), 'enemy', 3);
+    const i = await sc(talk(N, ln('merchant', 'ask') + ' <small>(Items and cards come later.)</small>',
+      [{ label: `Fruit · ${meal} coins (2 to your backpack)`, off: S.coins < meal || !bagRoom() }, { label: `Salve · ${salve} coins (+35% HP)`, off: S.coins < salve }, { label: 'No thanks', cls: 'grey' }]));
+    if (i === 0) { spend(meal); GSFX('coin'); await bye(`You buy fruit for ${meal} coins. ` + findFood(2)); }
     else if (i === 1) { spend(salve); heal(p.maxhp * .35, p); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`You buy a salve for ${salve} coins. +35% HP.`); }
     else await bye('You wave the merchant off.', 'muted');
   } else if (role === 'gift') {
-    Scene.say('I have a gift for you!', 'enemy', 3);
-    const i = await sc(talk(N, 'You look like you could use a hand. Choose one.', [{ label: 'A hot meal · +20% ATK (3 fights)' }, { label: 'Polished armor · +30% DEF (3 fights)' }, { label: 'A lesson · learn a skill' }]));
+    Scene.say(ln('gift', 'say'), 'enemy', 3);
+    const i = await sc(talk(N, ln('gift', 'ask'), [{ label: 'A hot meal · +20% ATK (3 fights)' }, { label: 'Polished armor · +30% DEF (3 fights)' }, { label: 'A lesson · learn a skill' }]));
     if (i === 0) buff('atk', 1.2, 3, 'You eat well. +20% ATK for the next 3 fights.');
     else if (i === 1) buff('def', 1.3, 3, 'Your armor shines. +30% DEF for the next 3 fights.');
     else if (i === 2) await sc(chooseCard());
     await bye();
   } else if (role === 'healer') {
     const cost = Math.round(12 * (1 + .5 * a));
-    Scene.say('You look hurt. Let me help.', 'enemy', 3);
-    const i = await sc(talk(N, 'I know a bit about healing.', [{ label: 'Accept help · free (+40% HP)' }, { label: `Full treatment · ${cost} coins (full HP, curses removed)`, off: S.coins < cost }, { label: 'No thanks', cls: 'grey' }]));
+    Scene.say(ln('healer', 'say'), 'enemy', 3);
+    const i = await sc(talk(N, ln('healer', 'ask'), [{ label: 'Accept help · free (+40% HP)' }, { label: `Full treatment · ${cost} coins (full HP, curses removed)`, off: S.coins < cost }, { label: 'No thanks', cls: 'grey' }]));
     if (i === 0) { heal(p.maxhp * .4, p); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye('Warm hands, quick work. +40% HP.', 'good'); }
-    else if (i === 1) { spend(cost); run.hp = p.maxhp; run.effects = run.effects.filter(x => x.mult >= 1); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`Fully healed for ${cost} coins.`, 'good'); }
+    else if (i === 1) { spend(cost); S.hp = p.maxhp; run.effects = run.effects.filter(x => x.mult >= 1); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`Fully healed for ${cost} coins.`, 'good'); }
     else await bye('You decline politely.', 'muted');
   } else if (role === 'gambler') {
     const b1 = Math.round(10 * (1 + .5 * a)), b2 = b1 * 3;
-    Scene.say('Feeling lucky, traveler?', 'enemy', 3);
-    const i = await sc(talk(N, 'Double or nothing. A coin toss, fair and square.', [{ label: `Bet ${b1} coins`, off: S.coins < b1 }, { label: `Bet ${b2} coins`, off: S.coins < b2 }, { label: 'Walk away', cls: 'grey' }]));
+    Scene.say(ln('gambler', 'say'), 'enemy', 3);
+    const i = await sc(talk(N, ln('gambler', 'ask'), [{ label: `Bet ${b1} coins`, off: S.coins < b1 }, { label: `Bet ${b2} coins`, off: S.coins < b2 }, { label: 'Walk away', cls: 'grey' }]));
     if (i === 0 || i === 1) { const bet = i ? b2 : b1;
       if (Math.random() < .5) { gain(bet, 0); Scene.float('+' + bet, '#ffd23f', 'hero'); GSFX('coin'); await bye(`You win! +${bet} coins.`, 'good'); }
       else { spend(bet); Scene.float('-' + bet, '#ff6b6b', 'hero'); GSFX('hurt'); await bye(`You lose. -${bet} coins.`, 'warn'); } }
     else await bye('You walk away.', 'muted');
   } else if (role === 'shrine') {
     const coin = Math.round(18 * (1 + .5 * a));
-    Scene.say('Power asks a price...', 'enemy', 3);
-    const i = await sc(talk(N, 'I can lend you strength, for a price.', [{ label: 'Offer 20% HP · +25% ATK (4 fights)', off: run.hp <= p.maxhp * .25 }, { label: `Offer ${coin} coins · +25% DEF (4 fights)`, off: S.coins < coin }, { label: 'No thanks', cls: 'grey' }]));
-    if (i === 0) { run.hp = Math.max(1, run.hp - Math.round(p.maxhp * .2)); Scene.hurt('hero', false); buff('atk', 1.25, 4, 'You pay in blood. +25% ATK for the next 4 fights.'); await bye(); }
+    Scene.say(ln('shrine', 'say'), 'enemy', 3);
+    const i = await sc(talk(N, ln('shrine', 'ask'), [{ label: 'Offer 20% HP · +25% ATK (4 fights)', off: S.hp <= p.maxhp * .25 }, { label: `Offer ${coin} coins · +25% DEF (4 fights)`, off: S.coins < coin }, { label: 'No thanks', cls: 'grey' }]));
+    if (i === 0) { S.hp = Math.max(1, S.hp - Math.round(p.maxhp * .2)); Scene.hurt('hero', false); buff('atk', 1.25, 4, 'You pay in blood. +25% ATK for the next 4 fights.'); await bye(); }
     else if (i === 1) { spend(coin); buff('def', 1.25, 4, `You pay ${coin} coins. +25% DEF for the next 4 fights.`); await bye(); }
     else await bye('You refuse the offer.', 'muted');
   } else {                                                         // ambush: friendly until you let your guard down
-    Scene.say('Well met, traveler!', 'enemy', 3);
-    await sc(talk(N, 'Fine day for a walk, isn\'t it? Come, share the road with me.', [{ label: 'Greet them' }, { label: 'Keep walking', cls: 'grey' }]));
-    Scene.say('Hand over your coins!', 'enemy', 2.5); Scene.hurt('enemy', false); await wait(700);
+    Scene.say(ln('ambush', 'say'), 'enemy', 3);
+    await sc(talk(N, ln('ambush', 'ask'), [{ label: 'Greet them' }, { label: 'Keep walking', cls: 'grey' }]));
+    Scene.say(ln('ambush', 'turn'), 'enemy', 2.5); Scene.hurt('enemy', false); await wait(700);
     const e = makeEnemy(key, 'fight'); e.intro = `It was a trap! The ${c.name} attacks!`;
     return fight(e, true);
   }
@@ -361,16 +490,17 @@ async function npcMeet(force) {                  // force = a role id, for testi
 
 // ---------- run flow ----------
 function newRun() {
-  run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, hunger: 100, cards: {}, effects: [], coins: 0, junk: 0, starveOk: false, plan: [] };
-  run.hp = stats().maxhp; planDay(); $('log').innerHTML = '';
+  run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [] };
+  if (S.arc === 0) run.story = { id: 'valkyrie', day: 1 + Math.floor(Math.random() * (run.arcDays - 1)), done: false };       // Step 3.10d: she lies wounded on one random day before the boss day (Arc 1 only; old saves have no story)
+  planDay(); $('log').innerHTML = '';
   log('Day 1. You set out down ' + stage(S.arc).name + '.'); log('Tap CONTINUE for the next encounter.', 'muted'); save();
 }
 async function startOrContinue() {
   if (busy) return;
   if (!run) newRun();
   else {
-    if (run.hunger <= 0 && !await ask('Starving!', 'You have no hunger left. Every step will cost ' + Math.round(T.STARVE_HP * 100) + '% of your max HP until you eat or rest. Go anyway?', 'Go')) return;
-    run.starveOk = run.hunger <= 0; log('You get back on the road.', 'muted');
+    if (S.hunger <= 0 && !await ask('Starving!', 'You have no hunger left. Every step will cost ' + Math.round(T.STARVE_HP * 100) + '% of your max HP until you eat or rest. Go anyway?', 'Go')) return;
+    run.starveOk = S.hunger <= 0; log('You get back on the road.', 'muted');
   }
   if (visiting) Scene.clearEnemy();                        // a camp visitor is sent off when you get back on the road
   setMode('run'); SFX('open_001');
@@ -380,8 +510,8 @@ async function nextStep() {
   setBusy(true); SFX('select_001');
   try {
     const p = stats();
-    if (run.hunger > 0) run.hunger = Math.max(0, run.hunger - T.HUNGER_STEP * p.hungerMul);
-    else { const l = Math.max(1, Math.round(p.maxhp * T.STARVE_HP)); run.hp = Math.max(1, run.hp - l); log('Starving... -' + l + ' HP.', 'warn'); Scene.float('-' + l, '#ff6b6b', 'hero'); }
+    if (S.hunger > 0) S.hunger = Math.max(0, S.hunger - T.HUNGER_STEP * p.hungerMul);
+    else { const l = Math.max(1, Math.round(p.maxhp * T.STARVE_HP)); S.hp = Math.max(1, S.hp - l); log('Starving... -' + l + ' HP.', 'warn'); Scene.float('-' + l, '#ff6b6b', 'hero'); }
     showStats(); Scene.setWalking(true); await wait(700);
     const n = run.plan[run.node];
     if (!await resolve(n)) return await lose();          // `await`, so the finally below does not restart walking while the death message is open
@@ -389,15 +519,17 @@ async function nextStep() {
     run.node++;
     if (run.node >= T.NODES_PER_DAY) { run.day++; run.node = 0; planDay(); log('Day ' + run.day + ' begins.', 'muted'); }
     drawTrack(); Scene.setWalking(true); save();
-    if (run.hunger <= 0 && !run.starveOk) { log('Too hungry to go on. You stop to rest.', 'warn'); setBusy(false); rest(); }
+    if (S.hunger <= 0 && !run.starveOk) { log('Too hungry to go on. You stop to rest.', 'warn'); setBusy(false); rest(); }
   } catch (e) { if (e !== 'abort') throw e; }
   finally { setBusy(false); if (mode === 'run') Scene.setWalking(true); }
 }
 function rest() { if (mode !== 'run' || busy) return; log('You stop to rest.', 'muted'); run.starveOk = false; setMode('rest'); save(); SFX('close_001'); }
 async function lose() {
   const d = run.day, lv = run.lv; GSFX('hurt'); Scene.heroDie(); log('You fell...', 'warn');
-  run = S.run = null; save(); await new Promise(r => setTimeout(r, 1000));
-  await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and scrap you found are kept.`, 'Back to Day 1');
+  run = S.run = null; S.hp = stats().maxhp;                 // for now a defeat brings HP back to full
+  let lost = 0; S.bag.forEach(s => { for (let i = s.n; i > 0; i--) if (Math.random() < T.LOSE_FOOD) { s.n--; lost++; } }); S.bag = S.bag.filter(s => s.n > 0); renderBag();
+  save(); await new Promise(r => setTimeout(r, 1000));
+  await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and scrap you found are kept.` + (lost ? `<br>${lost} fruit fell out of your backpack.` : ''), 'Back to Day 1');
   Scene.clearEnemy(); setMode('idle');
 }
 async function arcCleared() {
@@ -410,15 +542,15 @@ async function arcCleared() {
 // ---------- resting (in the app and while it is closed) ----------
 // each event: f(run) applies it and returns { t: log text, fl/col: floating text over the hero, say: override of the visitor's line }; vis = a creature walks up to the camp and says it
 const REST_EVENTS = [
-  { f: r => { r.hunger = Math.min(100, r.hunger + 10); return { t: 'You forage some berries. +10 hunger.', fl: '+10 hunger', col: '#7be07b' }; } },
-  { vis: 'Rest well, friend. Here, take this.', f: () => { const c = Math.round(rnd(3, 8) * (1 + .5 * S.arc) * stats().coinMul); gain(c, 0); return { t: `A passing merchant tips you ${c} coins.`, fl: '+' + c, col: '#ffd23f' }; } },
+  { f: () => { const k = rollFood(), n = addFood(k, 1); return { t: n ? `You forage near your camp: 1 ${FOODS[k].name}.` : 'You find fruit, but your backpack is full.', fl: n ? '+1 ' + FOODS[k].name : '', col: '#7be07b' }; } },
+  { vis: 'Rest well, friend. Here, take this.', f: () => { const c = Math.round(rnd(3, 8) * T.COIN_MUL * (1 + .5 * S.arc) * stats().coinMul); gain(c, 0); return { t: `A passing merchant tips you ${c} coins.`, fl: '+' + c, col: '#ffd23f' }; } },
   { f: () => { gain(0, 1); return { t: 'You find some scrap near your camp. +1 scrap.', fl: '+1 scrap', col: '#cfd8e3' }; } },
   { vis: true, f: r => { const t = pick(TRAVELERS.slice(0, 2)); r.effects.push({ stat: t.stat, mult: t.mult, fights: t.fights }); return { t: t.t, say: t.say }; } },
   { vis: 'Nice fire. Mind if I warm up a moment?', f: () => ({ t: 'A wanderer warms up at your fire, nods, and moves on.' }) },
 ];
 function restFor(sec, evSec = T.REST_EVENT_SEC) {   // apply `sec` seconds of resting; returns event texts (and .ev with what to show for each)
   const p = stats();
-  run.hunger = Math.min(100, run.hunger + sec / T.REST_HUNGER_SEC);
+  S.hunger = Math.min(100, S.hunger + sec / T.REST_HUNGER_SEC);
   heal(p.maxhp * .01 * sec / T.REST_HP_SEC, p);
   run.restT = (run.restT || 0) + sec; const out = []; out.ev = [];
   while (run.restT >= evSec) { run.restT -= evSec; const e = pick(REST_EVENTS), o = e.f(run); out.push(o.t); out.ev.push({ vis: o.say || (e.vis === true ? '' : e.vis), fl: o.fl, col: o.col }); }
@@ -449,6 +581,50 @@ setInterval(() => {   // uses real elapsed time, so time with the app minimised 
 }, 1000);
 
 // ---------- buttons ----------
+// ---------- backpack (food only for now; gear comes in a later step) ----------
+// S.bag = [{ id, n }]: one slot per stack, T.BAG_SLOTS slots, T.BAG_STACK per stack. Kept through rests, arcs, abandoning; a defeat loses some.
+const rollFood = () => { const ks = Object.keys(FOODS), tot = ks.reduce((s, k) => s + FOODS[k].w, 0); let x = Math.random() * tot; for (const k of ks) if ((x -= FOODS[k].w) < 0) return k; return ks[0]; };
+function addFood(id, n) {                    // returns how many fit
+  let put = 0;
+  while (put < n) {
+    let s = S.bag.find(s => s.id === id && s.n < T.BAG_STACK);
+    if (!s) { if (S.bag.length >= T.BAG_SLOTS) break; s = { id, n: 0 }; S.bag.push(s); }
+    s.n++; put++;
+  }
+  renderBag(); return put;
+}
+const bagRoom = () => S.bag.length < T.BAG_SLOTS || S.bag.some(s => s.n < T.BAG_STACK);
+function findFood(n, low) {                  // n random fruit into the backpack; returns the log text
+  const got = {}; let full = 0;
+  for (let i = 0; i < n; i++) { const k = rollFood(); if (addFood(k, 1)) got[k] = (got[k] || 0) + 1; else full++; }
+  const ks = Object.keys(got); if (ks.length) { Scene.float('+' + (n - full) + ' fruit', '#7be07b', 'hero'); save(); }
+  const txt = ks.map(k => got[k] + ' ' + FOODS[k].name).join(', ');
+  return (txt ? (low ? txt + '.' : 'You found ' + txt + '.') : '') + (full ? ' Your backpack is full.' : '');
+}
+let bagSel = -1;
+function renderBag() {
+  if (!$('bagGrid')) return;
+  if (bagSel >= S.bag.length) bagSel = -1;
+  let h = ''; for (let i = 0; i < T.BAG_SLOTS; i++) { const s = S.bag[i], f = s && FOODS[s.id];
+    h += `<button class="slot${i === bagSel ? ' sel' : ''}" data-i="${i}">${f ? `<img src="${f.icon}?v=${VER}" alt=""><b>${s.n}</b>` : ''}</button>`; }
+  $('bagGrid').innerHTML = h;
+  $('bagGrid').querySelectorAll('.slot').forEach(b => b.onclick = () => { const i = +b.dataset.i; if (!S.bag[i]) return; bagSel = i; SFX('click_001'); renderBag(); });
+  const s = S.bag[bagSel], f = s && FOODS[s.id], full = S.hunger >= 100;
+  $('bagInfo').innerHTML = f ? `<b>${f.name}</b> ×${s.n}<br>+${f.hunger} hunger` : (S.bag.length ? 'Tap a fruit to eat it.' : 'Empty. Fruit you find goes here.');
+  $('bagEat').disabled = !f || full; $('bagEat').textContent = f && full ? 'Not hungry' : 'Eat';
+  $('bagN').textContent = S.bag.reduce((x, s) => x + s.n, 0);
+}
+function eatSel() {
+  const s = S.bag[bagSel]; if (!s || S.hunger >= 100) return; const f = FOODS[s.id];
+  S.hunger = Math.min(100, S.hunger + f.hunger); if (--s.n <= 0) { S.bag.splice(bagSel, 1); bagSel = -1; }
+  GSFX('magic'); Scene.float('+' + f.hunger + ' hunger', '#7be07b', 'hero'); if (run) log(`You eat a ${f.name}. +${f.hunger} hunger.`, 'good');
+  showStats(); renderBag(); save();
+}
+$('bagBtn').onclick = () => { bagSel = -1; renderBag(); $('bagOv').classList.add('on'); SFX('open_001'); };   // just a window: the run is not paused, but CONTINUE is covered
+$('bagClose').onclick = () => { $('bagOv').classList.remove('on'); SFX('close_001'); };
+$('bagEat').onclick = eatSel;
+renderBag();
+
 $('start').onclick = startOrContinue;
 $('next').onclick = nextStep;
 $('rest').onclick = rest;
@@ -467,6 +643,56 @@ function swapHero(d) {
   if (run) { $('heroInfo').textContent = 'Heroes can only be swapped between runs.'; SFX('back_001'); setTimeout(() => $('heroInfo').textContent = hero().info, 2200); return; }
   S.hero = HEROES[(HEROES.indexOf(hero()) + d + HEROES.length) % HEROES.length].id; save(); applyHero(); SFX('click_001');
 }
+// ---------- Upgrade tab ----------
+let upHero = null;                               // the hero shown on the Upgrade tab (any hero, no need to swap)
+const upCost = (kind, b) => Math.round(UP_COST[kind].base * Math.pow(UP_COST[kind].grow, b - (UP_COST[kind].off || 0)));
+function defRows(h) {                           // DEF is a hybrid bundle: one Buy for both sides, but Physical and Magical each get their own - / +
+  const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('core', o.b), atMax = o.b >= def.max, b = heroBase(h), lk = upLocked();
+  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>+${r1(def.flat * o[f])} (total ${r1(tot)})</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
+    <button class="ub" data-k="def" data-f="${f}" data-a="-1" ${lk || o[f] <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="def" data-f="${f}" data-a="1" ${lk || o[f] >= o.b ? 'disabled' : ''}>+</button></div>`;
+  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>+${def.flat} Physical and Magical DEF per level bought</small><small>${o.b} bought · max ${def.max}</small></div>
+    <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="def" data-kind="core" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`
+    + side('Physical DEF', 'u', b.def) + side('Magical DEF', 'm', b.mdef);
+}
+function upRow(h, key, kind, def) {
+  if (key === 'def') return defRows(h);
+  const o = upOf(h.id, key), cost = upCost(kind, o.b), atMax = o.b >= def.max, lk = upLocked();
+  const desc = kind === 'core' ? (o.u ? `+${Math.round(def.per * o.u * 100)}% ${def.name} (${def.stat === 'maxhp' ? Math.round(heroBase(h).maxhp) : (Math.round(heroBase(h)[def.stat] * 10) / 10)})` : `+${def.per * 100}% of base per level`) : def.d(o.u);
+  return `<div class="uprow"><div class="un"><b>${def.name}</b><small>${desc}</small><small>Lv ${o.u} / ${o.b} bought · max ${def.max}</small></div>
+    <button class="ub" data-k="${key}" data-a="-1" ${lk || o.u <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="${key}" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
+    <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="${key}" data-kind="${kind}" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
+}
+function abRow(h) {
+  const def = UP_ABILITY[h.ab], o = upOf(h.id, 'ab'), cost = upCost('ab', o.b), atMax = o.b >= def.max, lk = upLocked();
+  return `<div class="uprow"><div class="un"><b>${def.name}</b><small>${def.d(o.u)}</small>` + (o.u < def.max ? `<small>Next rank: ${def.d(o.u + 1)}</small>` : '') +
+    `<small>Rank ${o.u} / ${o.b} bought · max ${def.max}</small></div>
+    <button class="ub" data-k="ab" data-a="-1" ${lk || o.u <= 1 ? 'disabled' : ''}>−</button><button class="ub" data-k="ab" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
+    <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="ab" data-kind="ab" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
+}
+function renderUp() {
+  const h = upHero || hero(); upHero = h;
+  $('upName').textContent = h.name + (h.id === hero().id ? ' (selected)' : ''); $('upCoins').textContent = S.coins;
+  $('upLock').style.display = upLocked() ? '' : 'none';
+  $('upCore').innerHTML = Object.keys(UP_CORE).map(k => upRow(h, k, 'core', UP_CORE[k])).join('');
+  $('upSpec').innerHTML = (h.sp || []).length ? h.sp.map(k => upRow(h, k, 'special', UP_SPECIAL[k])).join('') : '<p class="upnote">This hero has no specials.</p>';
+  $('upAb').innerHTML = h.ab ? abRow(h) : '<p class="upnote">This hero has no ability.</p>';
+  $('p-upgrade').querySelectorAll('.ub').forEach(b => b.onclick = () => {
+    if (upLocked()) return;                                          // switching levels is locked during a run (buying is not)
+    const k = b.dataset.k, f = b.dataset.f || 'u', o = upOf(h.id, k), v = o[f] + +b.dataset.a; if (v < (k === 'ab' ? 1 : 0) || v > o.b) return;
+    S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = Object.assign({}, o, { [f]: v }); SFX('click_001'); save(); showStats(); renderUp();
+  });
+  $('p-upgrade').querySelectorAll('.ubuy').forEach(b => b.onclick = () => {
+    const k = b.dataset.k, o = upOf(h.id, k), def = b.dataset.kind === 'core' ? UP_CORE[k] : b.dataset.kind === 'ab' ? UP_ABILITY[h.ab] : UP_SPECIAL[k], cost = upCost(b.dataset.kind, o.b);
+    if (o.b >= def.max || S.coins < cost) return;
+    const on = x => x + (upLocked() || x === o.b ? 1 : 0);          // a new level is switched on if all were on, and always when bought during a run (you can't switch it yourself then)
+    spend(cost); S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = k === 'def' ? { b: o.b + 1, u: on(o.u), m: on(o.m) } : { b: o.b + 1, u: on(o.u) };
+    GSFX('coin'); save(); showStats(); renderUp();
+  });
+}
+$('upPrev').onclick = () => { upHero = HEROES[(HEROES.indexOf(upHero || hero()) - 1 + HEROES.length) % HEROES.length]; SFX('click_001'); renderUp(); };
+$('upNext').onclick = () => { upHero = HEROES[(HEROES.indexOf(upHero || hero()) + 1) % HEROES.length]; SFX('click_001'); renderUp(); };
+document.querySelector('.tab[data-p="upgrade"]').addEventListener('click', () => { upHero = hero(); renderUp(); });
+
 $('heroPrev').onclick = () => swapHero(-1); $('heroNext').onclick = () => swapHero(1);
 Scene.preview($('heroCv')); applyHero();
 
@@ -477,10 +703,10 @@ if (run) {
   log('Welcome back. Day ' + run.day + '.', 'muted');
   setMode('rest');
   if (away > 60) {
-    const c0 = S.coins, j0 = S.junk, h0 = run.hunger, ev = restFor(away, T.OFFLINE_EVENT_SEC);
+    const c0 = S.coins, j0 = S.junk, h0 = S.hunger, ev = restFor(away, T.OFFLINE_EVENT_SEC);
     ev.slice(-5).forEach(t => log(t)); save(); showStats();
     const hm = Math.floor(away / 3600) + 'h ' + Math.floor(away % 3600 / 60) + 'm';
-    message('While you were away', `You rested for ${hm}.<br>+${Math.round(run.hunger - h0)} hunger, +${S.coins - c0} coins, +${S.junk - j0} scrap.<br>${ev.length} small events happened.`, 'Nice');
+    message('While you were away', `You rested for ${hm}.<br>+${Math.round(S.hunger - h0)} hunger, +${S.coins - c0} coins, +${S.junk - j0} scrap.<br>${ev.length} small events happened.`, 'Nice');
   }
 } else setMode('idle');
 addEventListener('pagehide', save); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
@@ -500,14 +726,18 @@ $('top').addEventListener('click', e => {
 const DEBUG = [
   ['+1 Level', true, async () => { setBusy(true); try { await gainXp(xpNeed(run.lv) - run.xp); } catch (e) { if (e !== 'abort') throw e; } finally { setBusy(false); } }],
   ['Pick a card…', true, () => { showDebugCards(); return 'stay'; }],
-  ['Full HP', true, () => { run.hp = stats().maxhp; }],
-  ['Full hunger', true, () => { run.hunger = 100; }],
-  ['Empty hunger', true, () => { run.hunger = 0; }],
+  ['Meet / place…', true, () => { showDebugRoles(); return 'stay'; }],
+  ['Full HP', true, () => { S.hp = stats().maxhp; }],
+  ['Full hunger', false, () => { S.hunger = 100; }],
+  ['Empty hunger', false, () => { S.hunger = 0; }],
+  ['+5 random fruit', false, () => { log('[debug] ' + findFood(5), 'muted'); }],
   ['+500 coins', false, () => { S.coins += 500; }],
   ['+50 scrap', false, () => { S.junk += 50; }],
+  ['Ally joins next fight', true, () => { DBG.ally = 'valkyrie'; log('[debug] The Valkyrie will join your next fight.', 'muted'); }],
+  ['Valkyrie flag: cycle', true, () => { const o = [undefined, 'helped', 'ignored'], v = o[(o.indexOf(run.flags.valk) + 1) % 3]; if (v) run.flags.valk = v; else delete run.flags.valk; log('[debug] run.flags.valk = ' + (v || 'unset'), 'muted'); }],
   ['Win this fight', true, () => { DBG.win = true; }],
-  ['Jump to boss', true, () => { run.day = daysInArc(S.arc); planDay(); run.node = T.NODES_PER_DAY - 1; log('[debug] Jumped to the boss.', 'muted'); }],
-  ['Rest 1 hour', true, () => { const h0 = run.hunger, ev = restFor(3600, T.OFFLINE_EVENT_SEC); log(`[debug] Rested 1h: +${Math.round(run.hunger - h0)} hunger, ${ev.length} events.`, 'muted'); }],
+  ['Jump to boss', true, () => { run.day = daysInArc(); planDay(); run.node = T.NODES_PER_DAY - 1; log('[debug] Jumped to the boss.', 'muted'); }],
+  ['Rest 1 hour', true, () => { const h0 = S.hunger, ev = restFor(3600, T.OFFLINE_EVENT_SEC); log(`[debug] Rested 1h: +${Math.round(S.hunger - h0)} hunger, ${ev.length} events.`, 'muted'); }],
   ['Next arc', false, () => { run = S.run = null; S.arc++; Scene.clearEnemy(); setBusy(false); paused = false; Scene.setPaused(false); setMode('idle'); }],
   ['Previous arc', false, () => { run = S.run = null; S.arc = Math.max(0, S.arc - 1); Scene.clearEnemy(); setBusy(false); paused = false; Scene.setPaused(false); setMode('idle'); }],
   ['Reset save', false, async () => { if (await ask('Reset save?', 'Deletes all progress (coins, scrap, arcs, current run).', 'Reset')) { resetting = true; localStorage.removeItem(SAVE_KEY); location.reload(); } }, 'danger'],
@@ -518,7 +748,7 @@ function openDebug() {
   $('dbgCards').classList.remove('on'); $('dbgOv').classList.add('on');
   $('dbgBtns').querySelectorAll('button').forEach(b => b.onclick = async () => {
     const [, , fn] = DEBUG[+b.dataset.i];
-    if (b.textContent !== 'Pick a card…') closeDebug();
+    if (!b.textContent.endsWith('…')) closeDebug();
     const r = await fn(); if (r !== 'stay' && !resetting) { showStats(); drawTrack(); save(); }
   });
 }
@@ -533,5 +763,16 @@ function showDebugCards() {
     run.cards[c.id] = (run.cards[c.id] || 0) + 1; b.querySelector('b').textContent = ROMAN[run.cards[c.id]];
     log('[debug] Learned ' + c.n + '.', 'muted'); showStats(); drawTrack(); save();
   });
+}
+async function debugEncounter(kind, id) {            // force one encounter from the debug menu
+  if (busy || !run) return; setBusy(true);
+  try { Scene.setWalking(true); await wait(500); const ok = kind === 'place' ? await place(id) : await npcMeet(id); if (!ok) await lose(); }
+  catch (e) { if (e !== 'abort') throw e; }
+  finally { setBusy(false); if (mode === 'run') Scene.setWalking(true); showStats(); drawTrack(); save(); }
+}
+function showDebugRoles() {
+  const box = $('dbgCards'), ids = NPC_ROLES.map(r => ['npc', r[0]]).concat(['valk'].concat(CB_ROLES).map(r => ['npc', r]), Object.keys(PLACE_H).map(r => ['place', r]));
+  box.innerHTML = ids.map(([k, id]) => `<button data-k="${k}" data-id="${id}">${k === 'place' ? '[place] ' : ''}${id}</button>`).join(''); box.classList.add('on');
+  box.querySelectorAll('button').forEach(b => b.onclick = () => { closeDebug(); debugEncounter(b.dataset.k, b.dataset.id); });
 }
 $('dbgClose').onclick = closeDebug;

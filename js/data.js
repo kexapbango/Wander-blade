@@ -1,7 +1,7 @@
 // ===== EDIT ME: add stages, enemies, events and cards here =====
 // fx = id of a live Spriter rig in js/rigs_creatures.js (add more with tools/pack_rigs.py)
 // intro = line shown when you meet it
-// def = damage reduction (DEF / (DEF + 60)), combo = chance to attack again in the same turn
+// def = Physical DEF, mdef = Magical DEF (optional, defaults to def): damage reduction = DEF / (DEF + 60). dtype = what its attacks are: 'phys' (default), 'mag' or 'hyb' (hybrid: half the hit is cut by each DEF). combo = chance to attack again in the same turn
 const ENEMIES = {
   goblin:  { fx:'goblin', name:'Goblin Thief',  hp:30,  atk:7,  def:2,  combo:.25, xp:8,  coin:3, intro:['A goblin darts out of the bushes.','A sneaky goblin eyes your coin purse.'] },
   satyr:   { fx:'satyr1', name:'Satyr Scout',   hp:42,  atk:8,  def:3,  combo:.15, xp:10, coin:4, intro:['A satyr scout steps out of the bushes.','A horned satyr grins and raises his club.'] },
@@ -17,7 +17,9 @@ const ENEMIES = {
 // theme = placeholder colours until the arc has its own art in assets/scene/arcN/ (tint recolours arc 1's art)
 const STAGES = [
   { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], theme:{}, pool:['goblin','satyr','satyr2','satyr3','orc','golem'],
-    boss:{ name:'Boar King', fx:'boar', hp:260, atk:13, def:10, combo:.1, xp:120, coin:60 } },
+    boss:{ name:'Boar King', fx:'boar', hp:260, atk:13, def:10, combo:.1, xp:120, coin:60,
+      abil:{ heavy:{ every:4, mul:2 }, enrage:{ at:.5, atk:.25 },
+        minions:{ at:[.66,.33], atk:.5, units:[{ key:'goblin', fx:'goblin', sc:.9, hp:.2 }, { key:'ogre', fx:'ogre', sc:1, hp:.3, ally:true }] } } } },     // abil (Step 3.10b/c): heavy = every Nth round a warning, then a first hit x mul; enrage = +atk share under a HP share; minions = one is called at each HP share in `at` (hp/atk = share of the boss's max HP / ATK at that moment, def = share of its DEF; your ally hits them first). Arcs 2/3 get theirs later (data only)
   { name:'Bug Trail',   scenes:8, sky:['#ffc98f','#fff1dd'],
     theme:{ sky:['#ff9f6b','#ffd9a6'], cloud:'#ffe6cc', hills:['#f0bf96','#d9967a'], backTrees:'rgba(150,70,40,.55)', tint:'#ffb47a' }, pool:['goblin','orc','ogre','satyr3'],   // placeholder creatures until arc 2 gets its own
     boss:{ name:'Ogre Chief',      fx:'ogre', sc:1.35, hp:700, atk:20, def:15, combo:.1, xp:200, coin:100 } },
@@ -27,11 +29,23 @@ const STAGES = [
 ]; // after the last stage the list loops with tougher enemies (endless)
 
 // Non-fight encounters: text shown when you reach them
+// Food (Step 3.6): goes into the backpack, eaten by hand to refill hunger. w = how often it is found.
+const FOODS = {
+  blueberry:    { name: 'Blueberries',  icon: 'assets/items/food/blueberry.png',    hunger: 8,  w: 25 },
+  strawberry:   { name: 'Strawberry',   icon: 'assets/items/food/strawberry.png',   hunger: 10, w: 22 },
+  apple:        { name: 'Apple',        icon: 'assets/items/food/apple.png',        hunger: 15, w: 20 },
+  orange:       { name: 'Orange',       icon: 'assets/items/food/orange.png',       hunger: 18, w: 14 },
+  banana:       { name: 'Banana',       icon: 'assets/items/food/banana.png',       hunger: 22, w: 10 },
+  avocado:      { name: 'Avocado',      icon: 'assets/items/food/avocado.png',      hunger: 28, w: 7 },
+  golden_apple: { name: 'Golden Apple', icon: 'assets/items/food/golden_apple.png', hunger: 50, w: 2 },
+};
 const EVENTS = {
   treasure: ['You found a shiny pile of coins by the road.','Something glitters in the grass. Treasure!'],
-  berries:  ['Very hungry, you eat some foraged berries. Delicious!','You rest under a tree and snack on sweet berries.'],
+  berries:  ['A bush heavy with fruit. You fill your pockets.','Fruit trees by the road! You pick some.','Something sweet grows in the ditch.'],
   trap:     ['A rope snaps overhead. Rocks are falling!','You trip a hidden wire. Ouch!'],
-  nothing:  ['Just a squirrel. It stares at you, then runs off.','A quiet stretch of road. Birds sing.'],
+  nothing:  ['Just a squirrel. It stares at you, then runs off.','A quiet stretch of road. Birds sing.','The wind moves through the grass. Nothing else.','You pass an old, empty cart by the road.',
+             'Footprints cross the road... then just stop.','A butterfly follows you for a while.','You hear a song far away. It fades.','A crooked signpost points nowhere useful.',
+             'A feather drifts down from a clear sky.','Someone has stacked small stones by the road. You leave them be.','Your shadow looks longer than it should. Strange.','A distant bell rings once, then never again.','You pass a bench with no village in sight.'],
 };
 
 // Cards: r = c(common) / u(rare) / e(epic, boss rewards only). f modifies the run's stats p.
@@ -58,18 +72,179 @@ const CARDS = [
 const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff'] };
 
 // Playable heroes (swap them on the Equip tab). base = overrides on HERO_BASE. ranged heroes shoot, the others dash in and strike.
-// camp = which camp pose set (CAMP_POSES in scene.js) the hero uses when sitting by the fire, atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
+// atkDef = (Blade Warden) every ATK upgrade level also gives this much hybrid DEF. camp = which camp pose set (CAMP_POSES in scene.js) the hero uses when sitting by the fire, atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
+// ---------- Upgrade tab (Step 3.7): bought per hero with coins; each level can be switched off/on freely up to what was bought ----------
+// cost of the next level = round(base * grow ^ levelsBought)
+const UP_COST = { core: { base: 15, grow: 1.10 }, special: { base: 30, grow: 1.12 }, ab: { base: 100, grow: 2, off: 1 } };   // ab: rank 1 is free, rank 2 costs 100, then 200, 400, 800 (Step 3.8c: cheaper curves, income x3)
+// core: the same for every hero. HP/ATK: +per of THAT hero's base stat per level; DEF: +flat points per level
+const UP_CORE = {
+  hp:  { name: 'HP',  stat: 'maxhp', per: .04, max: 25 },
+  atk: { name: 'ATK', stat: 'atk',   per: .04, max: 25 },
+  def: { name: 'DEF', stat: 'def',   flat: .6,  max: 25 },   // flat, and a hybrid bundle: one purchase gives +flat to BOTH Physical and Magical DEF (each side has its own - / +)
+};
+// specials: each hero has 3 (HEROES[].sp). f(p, lv) adds lv levels to the stats; d(lv) describes the total
+const UP_SPECIAL = {
+  critDmg:    { name: 'Crit Damage',  max: 15, f: (p, l) => p.critDmg += .05 * l,  d: l => `+${5 * l}% crit damage` },
+  pierce:     { name: 'Pierce',       max: 15, f: (p, l) => p.pen += .02 * l,      d: l => `ignores ${2 * l}% of enemy DEF` },
+  opening:    { name: 'Opening Shot', max: 15, f: (p, l) => p.opening += .04 * l,  d: l => `+${4 * l}% damage on the first shot of a fight` },
+  combo:      { name: 'Combo',        max: 15, f: (p, l) => p.combo += .015 * l,   d: l => `+${1.5 * l}% combo chance` },
+  crit:       { name: 'Crit',         max: 15, f: (p, l) => p.crit += .01 * l,     d: l => `+${l}% crit chance` },
+  dodge:      { name: 'Dodge',        max: 15, f: (p, l) => p.dodge += .01 * l,    d: l => `+${l}% dodge chance` },
+  block:      { name: 'Block',        max: 15, f: (p, l) => p.block += .01 * l,    d: l => `${l}% chance to halve a hit` },
+  lastStand:  { name: 'Last Stand',   max: 10, f: (p, l) => p.lastStand += .02 * l, d: l => `-${2 * l}% damage taken below 50% HP` },
+  secondWind: { name: 'Second Wind',  max: 10, f: (p, l) => { if (l) p.swChance = .10 + .02 * l; }, d: l => l ? `${10 + 2 * l}% chance when hit to heal 40% of the raw hit` : 'when hit, a chance to heal 40% of the raw hit (blocked hits count)' },
+};
+
+// hero abilities (Character special): passive triggers, rank 1 owned from the start, up to 5 ranks. f(p, r) writes the rank's numbers into the stats
+const UP_ABILITY = {
+  eagleEye: { name: 'Eagle Eye', max: 5, f: (p, r) => p.eagle = { n: r >= 5 ? 2 : 3, mul: .15 * (r - 1) },
+    d: r => `every ${r >= 5 ? 2 : 3}${r >= 5 ? 'nd' : 'rd'} shot is a charged arrow that always crits` + (r > 1 ? `, +${15 * (r - 1)}% damage` : '') },
+  shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { knives: 1 + (r >> 1), mul: .5 + .1 * (r - 1) }; p.dodge += .02 * r; },
+    d: r => `+${2 * r}% dodge; after a dodge, counter with ${1 + (r >> 1)} free ${r >> 1 ? 'knives' : 'knife'} at ${50 + 10 * (r - 1)}% ATK each` },
+  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { pct: .05 + .01 * r, max: 5 + (r >> 1) },
+    d: r => `each hit taken (blocked too) gives +${5 + r}% ATK this fight, up to ${5 + (r >> 1)} stacks` },
+};
+
 const HEROES = [
-  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:110, atk:17, def:3, crit:.10 } },
-  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:100, atk:13, def:3, crit:.12, combo:.2, dodge:.10 } },
-  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:8 } },
+  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:2, mdef:3, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
+  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3, mdef:3, crit:.12, combo:.3, comboMax:3, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
+  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:8, mdef:8, threat:2.5, guard:.3 }, atkDef:.2, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 
+// Allies (Step 3.10a): a creature that stands behind the hero and attacks once per round. They are scaled from the HERO'S stats at the start of the fight.
+// kind: 'story' (slot 0: joins at a set moment, e.g. the Valkyrie at the Arc 1 boss) or 'summon' (slot 1: a skill/card creature, one fight; Step 4 Meadow Companion). hp / atk = fraction of the hero's max HP / ATK.
+// threat = weight when an enemy picks who to hit (heroes have `threat` in HERO_BASE; the Warden also has `guard`: chance to step in when an ally is hit). off = units behind the hero, sc = size.
+const ALLIES = {
+  valkyrie: { fx:'valkyrie1', name:'Valkyrie', kind:'story', slot:0, of:'enemy', hp:.5, atk:.75, def:.5, mdef:.5, threat:.6, sc:1, off:160 },     // of:'enemy': hp / atk / def / mdef are shares of the enemy's BASE stats (e.base, taken at the fight start: Enrage etc. never raise them), not of the hero
+};
 // Creatures you can meet on the road or at camp without fighting. Their LOOK says nothing about what they want (that is the point).
 // fx = rig id (js/rigs_creatures.js); name = how the log calls them. ENEMIES creatures can show up here too, and any ENEMIES creature can turn out to be an ambusher.
 const NPCS = [
-  { fx:'seer1',     name:'seer' },     { fx:'alchemist2', name:'alchemist' }, { fx:'oracle1', name:'oracle' }, { fx:'valkyrie1', name:'valkyrie' },
+  { fx:'seer1',     name:'seer' },     { fx:'alchemist2', name:'alchemist' }, { fx:'oracle1', name:'oracle' },
   { fx:'goblin',    name:'goblin' },   { fx:'orc',        name:'orc' },       { fx:'ogre',    name:'ogre' },    { fx:'satyr1',    name:'satyr' },
   { fx:'golem1',    name:'golem' },
 ];
+
+// ===== Step 3.9: encounter text pools =====
+// LINES[role][key] = an array; one is picked at random, never the same one twice in a row (pickNR in js/encounters.js).
+// {a} / {A} in a 'meet' line = "a seer" / "A seer".
+const LINES = {
+  meet:  ['{A} is waiting by the road.', 'You meet {a} on the road.', '{A} steps out and waves.', '{A} sits on a stone by the path.', 'You notice {a} up ahead.', '{A} blocks the road, smiling.'],
+  bye:   ['Safe travels!', 'Farewell, traveler.', 'Good luck out there.', 'See you on the road.', 'May the road be kind.'],
+  merchant: { say: ['Fine wares, fair prices!', 'Best prices on the road!', 'Looking for something, traveler?'],
+              ask: ['Hungry? Hurt? I sell what a traveler needs.', 'A long road makes a hungry traveler. Buy something?', 'Everything a wanderer needs, right here.'] },
+  gift:     { say: ['I have a gift for you!', 'Wait, take this!', 'You there! A present!'],
+              ask: ['You look like you could use a hand. Choose one.', 'No tricks, no price. Pick one.', 'Today is your lucky day. Choose.'] },
+  healer:   { say: ['You look hurt. Let me help.', 'Easy now. Let me look at you.', 'Those wounds need care.'],
+              ask: ['I know a bit about healing.', 'Sit a moment. I can mend you.', 'A healer never lets a hurt traveler pass.'] },
+  gambler:  { say: ['Feeling lucky, traveler?', 'Care for a little wager?', 'Heads or tails, friend?'],
+              ask: ['Double or nothing. A coin toss, fair and square.', 'One toss. Win and I pay double. Lose and I keep it.', 'The coin never lies. Want to try?'] },
+  shrine:   { say: ['Power asks a price...', 'Strength is never free...', 'Give, and you shall receive...'],
+              ask: ['I can lend you strength, for a price.', 'The old powers listen to those who give.', 'Offer something, and I will make you stronger.'] },
+  ambush:   { say: ['Well met, traveler!', 'Hello, friend!', 'What a fine day!'],
+              ask: ["Fine day for a walk, isn't it? Come, share the road with me.", 'Such good company is rare. Walk with me a while.', 'Friend! Come closer, let me look at you.'],
+              turn: ['Hand over your coins!', 'Ha! Fooled you!', 'Too slow, traveler!'] },
+  hungry:   { say: ["I'm so hungry...", 'Please... any food?', 'Got anything to eat?', 'My stomach is growling...'],
+              ask: ["I haven't eaten in days. Could you spare some fruit?", 'Please, traveler. Just something to eat.', "I've been walking on an empty stomach. Do you have any food?"],
+              thanks: ['Bless you, traveler!', 'You are kind. Thank you!', 'That saves me. Thank you!'],
+              refuse: ['They nod sadly and shuffle off.', '"I understand," they whisper.', 'They look at the ground and walk on.'],
+              meet: ['{A} sits by the road, holding a rumbling belly.', '{A} stumbles toward you, looking weak.'] },
+  fedReturn:{ say: ["Hey! It's you!", 'I remember you!', 'There you are!'],
+              ask: ['You fed me when I was starving. I never forgot. Please, take this.', 'Remember me? You shared your fruit. Now it is my turn.', 'I have been looking for you! You saved me once. Take this.'],
+              meet: ['{A} runs up to you, waving. You have seen them before.', 'Someone calls your name. It is {a} you once fed.'] },
+  faith:    { say: ['Hey you...', 'Psst. A question.', 'Stop. I must ask you something.'],
+              ask: ['Do you believe in faith?', 'Tell me, traveler: do you have faith?', 'Faith. Do you believe in it, or not?', 'Quick question. Faith: real, or not?'],
+              react: ['"Hm. Interesting."', '"I see."', '"Is that so?"', '"Thank you. That is all."', '"Hm."'],
+              againYes: ['Last time you said you believed. Still?', 'You told me you had faith. Do you still?'],
+              againNo: ["Last time you said you didn't believe. Still?", 'You told me you had no faith. Still so?'],
+              same: ['"Steadfast."', '"Good. Good."', '"Hm. The same as before."'],
+              changed: ['"People change."', '"Ah. Something happened on the road?"', '"Interesting. Very interesting."'],
+              meet: ['{A} stands in the middle of the road, staring at nothing.', '{A} is waiting for you, as if it knew you would come.'] },
+  storyteller: { say: ['Care for a story?', 'Sit, listen, traveler.', 'I have a tale or two.'],
+              ask: ['Every road has a story. Want to hear one?', 'Shall I tell you something I heard on the road?', 'A story costs nothing. Listen?'],
+              meet: ['{A} sits on a log, humming an old tune.'] },
+  sleeper:  { say: ['Zzz...', 'Zzzz... mmm...', 'Snnrk...'],
+              meet: ['{A} is fast asleep in the middle of the road.', '{A} is snoring loudly right on the path.'],
+              ask: ['It sleeps deeply. Snoring shakes the grass.', 'Zzz... it mumbles something about breakfast.'],
+              gift: ['It wakes with a yawn, and presses something into your hand.', 'It blinks awake, grateful you did not leave it in the rain.'],
+              mad: ['It wakes up grumpy! It attacks!', 'It wakes up and does NOT like you!'],
+              roll: ['It mumbles in its sleep and rolls over.', 'It opens one eye, shuts it again, and snores on.'],
+              sneak: ['You tiptoe past. It never stirs.', 'You sneak by. It smacks its lips and sleeps on.'] },
+  thief:    { say: ['Nice day, friend!', 'Well met! Walk with me?', 'Such a lovely road!'],
+              ask: ['Stay and chat a while! I love hearing about travels.', 'You look interesting. Tell me about your journey?', 'A friend at last! Come, let us talk.'],
+              clean: ['A pleasant chat. They wave goodbye. Nothing seems to be missing.'],
+              empty: ['They pat your pockets, find nothing, and leave disappointed.'],
+              meet: ['{A} greets you far too warmly.'] },
+  swapper:  { say: ['Swaps! Best swaps!', 'Trade? Trade!', 'I swap, you smile!'],
+              ask: ['I swap one thing for another. You never know what you get. Fruit for fruit?', 'Give me one fruit, I give you a different one. Fair?'],
+              none: ['"Come back when you have something to swap."'] },
+  fortune:  { say: ['I see... I see...', 'The cards whisper...', 'Ahh, yes...'],
+              ask: ['Shall I look at what lies ahead on your road?', 'Your road is open to me. Want a peek at what comes next?'],
+              none: ['"Tomorrow is a fog, even to me."'] },
+  challenger:{ say: ['Fight me!', 'I challenge you!', 'Care for a duel?'],
+              ask: ['A duel, friend! Win, and I pay you. Lose... well.', 'I have been waiting for a worthy opponent. Duel?', 'Show me what you can do. A friendly fight, winner takes the purse.'],
+              decline: ['They shrug. "Another time."', '"Coward," they laugh, but kindly.'],
+              meet: ['{A} blocks the road, flexing.'] },
+  riddler:  { say: ['Riddle me this!', 'Think fast!', 'A puzzle for you!'],
+              right: ['"Correct! Well done!"', '"Clever! Here you go."', '"You know your riddles!"'],
+              wrong: ['"Wrong! Better luck next time."', '"Nope! Hehe."', '"Not quite!"'],
+              meet: ['{A} grins at you, tapping its head.'] },
+  lost:     { say: ['Excuse me?', 'Which way...?', 'Oh, hello!'],
+              ask: ['I am lost! Is the next village to the left or to the right?', 'Oh, thank goodness! Which way is it, left or right?', 'I have been going in circles. Left or right?'],
+              right: ['"Yes, this looks familiar! Thank you!"', '"That is the way! You are a lifesaver."'],
+              wrong: ['They set off the wrong way and vanish into the grass. Oh dear.', 'They thank you, and walk straight into a bush. Oh well.'],
+              unsure: ['"Oh. Well, thanks anyway."', 'They shrug and wander off.'],
+              meet: ['{A} is turning in circles, holding a crumpled map.'] },
+  stare:    { say: ['...', '.....', '...?'],
+              act: ['It stares at you. You stare back.', 'It looks at you for a long time. Then it looks away.', 'It says nothing. Neither do you.', 'It tilts its head, as if it knows you. Then it turns and leaves.'],
+              meet: ['{A} is standing perfectly still, looking right at you.'] },
+  valk:     { meet: ['A woman in winged armor lies by the road, one hand pressed to her side.'],
+              say: ['...Don\'t come closer. Please...', 'Raiders... they were waiting for me...', 'Ngh... not like this...'],
+              ask: ['I came to hunt the Boar King. His raiders were waiting on the road, and now I cannot stand.', 'The Boar King\'s raiders ambushed me. I could not get up again. I do not know what to ask of you.'],
+              thanks: ['Thank you, stranger. I can stand again.', 'That helped more than you know. Thank you.'],
+              leave: ['You leave her lying by the road.', 'You walk on. Behind you, she does not call out.'],
+              feather: ['A white feather lies on the road ahead, bright against the dust.', 'You find a white feather on the road. Someone strong passed this way.'] },
+};
+const NPC_NEW = ['hungry', 'faith', 'storyteller', 'sleeper', 'thief', 'swapper', 'fortune', 'challenger', 'riddler', 'lost', 'stare'];
+const LORE = [
+  'They say the Boar King was a gentle farmer once, before the crown found him.',
+  'The old road loops forever. Walk far enough and you pass your own footprints.',
+  'A winged warrior watches the road. She remembers every kindness, and every cruelty.',
+  'Goblins do not hate travelers. They hate being asked for directions.',
+  'The ogres built the milestones, long ago. They never finished counting.',
+  'A merchant once sold a bottle of fog. Nobody has seen him since. Or the fog.',
+  'The satyrs play their pipes backwards on purpose. Nobody knows why.',
+  'Golems remember every footstep that ever crossed them. That is why they are so quiet.',
+  'They say the road gets stranger the farther you go. Swamps, then wastelands. I never made it.',
+];
+const RIDDLES = [
+  { q: 'What has hands but cannot clap?', a: 'A clock', w: ['A ghost', 'A tree'] },
+  { q: 'What gets wetter the more it dries?', a: 'A towel', w: ['A river', 'A cloud'] },
+  { q: 'What has a mouth but never eats?', a: 'A river', w: ['A bear', 'A boot'] },
+  { q: 'What can you catch but never throw?', a: 'A cold', w: ['A ball', 'A stone'] },
+  { q: 'The more you take, the more you leave behind. What am I?', a: 'Footsteps', w: ['Coins', 'Breath'] },
+  { q: 'What has keys but opens no door?', a: 'A piano', w: ['A map', 'A lock'] },
+  { q: 'What runs but never walks?', a: 'Water', w: ['A rabbit', 'A clock'] },
+];
+const FORTUNE = { fight: 'a fight waits for you.', elite: 'something big and angry waits for you.', npc: 'a stranger waits, with something on their mind.', loot: 'there is treasure.', berries: 'there is sweet fruit by the road.',
+  trap: 'danger! Watch your step.', nothing: 'nothing at all. A quiet moment.', place: 'a strange place, where you must choose.', boss: 'a great shadow.' };
+const HINTS = { fight: ['Deep claw marks cut across the road, still fresh.', 'The grass ahead is trampled flat. Something big stood here.'],
+  elite: ['A tree is snapped in half beside the road. Something very big did that.'], npc: ['Fresh footprints, and a dropped hat. Someone is nearby.', 'A small fire still smokes by the road. Someone was just here.'],
+  loot: ['A single coin glitters in the dust, as if dropped in a hurry.', 'Something shiny lies half-buried ahead.'], berries: ['Seeds and fruit peels are scattered along the road.'],
+  trap: ['The dirt ahead looks oddly smooth. Too smooth.', 'A frayed rope hangs from a branch, swaying.'], nothing: ['The tracks go in circles, then simply stop.', 'Only wind, and the sound of your own steps.'],
+  place: ['The road ahead looks... different. Hard to say how.'], boss: ['The ground trembles.'] };
+const PLACE = {
+  crossroads: { ask: ['The road splits in three. No signs, no hints. Which way?', 'A crossroads. Three paths, all look the same. Choose.', 'The road forks and forks again. Pick a path.'], paths: ['Left path', 'Middle path', 'Right path'],
+    quiet: ['The path winds around and rejoins the road. Nothing happens.', 'A pleasant walk, and nothing more.'], fight: 'Something is waiting at the end of the path!' },
+  bridge: [ { ask: 'The bridge is out. The river is wide and cold.', detour: 'You find a long way around. It costs time, and hunger.', push: 'You wade through the icy water. It hurts.' },
+            { ask: 'A huge fallen tree blocks the road.', detour: 'You walk around the whole thicket. It costs time, and hunger.', push: 'You climb and scrape your way over. It hurts.' } ],
+  camp: { ask: ['An abandoned camp. The fire is cold, but the tent still stands.', 'Someone left in a hurry. Bags and a pot lie in the grass.'], none: ['You find nothing but ashes and old bones.', 'Someone picked it clean long ago.'], fight: 'Its owners come back, and they are not happy!' },
+  well: { ask: ['An old stone well. Something glimmers far below.', 'A mossy well stands by the road. Faint whispers rise from it.'],
+    nothing: ['The coin sinks. Silence. Then a distant plop.', 'Nothing happens. The well keeps its secret.'], good: ['A warm light rises from the water. You feel blessed.', 'The well hums softly. You feel stronger.'], bad: ['The water turns cold and dark. You feel cursed.', 'A chill runs through you. That was a mistake.'] },
+  weather: [ { t: 'The sun breaks through the clouds. You feel strong. +15% ATK for the next 2 fights.', stat: 'atk', mult: 1.15, fights: 2, good: 1 },
+             { t: 'A cool breeze at your back. You walk lighter. +15% DEF for the next 2 fights.', stat: 'def', mult: 1.15, fights: 2, good: 1 },
+             { t: 'Heavy rain soaks you to the bone. -10% ATK for the next 2 fights.', stat: 'atk', mult: .9, fights: 2 },
+             { t: 'Thick fog rolls in. You can barely see. -10% DEF for the next 2 fights.', stat: 'def', mult: .9, fights: 2 } ],
+  footprints: ['You notice footprints on the road.', 'Something marked the road ahead.', 'You stop and study the ground.'],
+};
