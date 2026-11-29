@@ -3,7 +3,7 @@
 For every rig in RIGS below it
   - copies only the part PNGs that the kept animations use into assets/heroes/<id>/ or assets/creatures/<id>/
   - writes the animation data (compact JSON) into js/rigs_heroes.js and js/rigs_creatures.js
-usage (from the project root):  python3 tools/pack_rigs.py <creature root> [<second creature root> ...]   (a rig's folder is looked up in each root in turn)
+usage (from the project root):  python3 tools/pack_rigs.py [--only=id,id] <creature root> [<second creature root> ...]   (a rig's folder is looked up in each root in turn)
 Add a creature = add one line to RIGS and run this again. Needs python3 + numpy + Pillow (only to measure the size)."""
 import sys, os, json, shutil
 import xml.etree.ElementTree as ET
@@ -37,7 +37,9 @@ RIGS = {
     'seer1':     ('creature', 'seer/Seer_1/PNG/Vector Parts', 240, True, NPC),
     'alchemist2': ('creature', 'bloody_alchemist/Bloody_Alchemist_2/PNG/Vector Parts', 240, True, NPC),
     'oracle1':   ('creature', 'dark_oracle/Dark_Oracle_1/PNG/Vector Parts', 240, True, NPC),
-    'valkyrie1': ('creature', 'Valkyrie/Valkyrie_1/PNG/Vector Parts', 250, True, NPC),
+    # story ally (3.10a): also attack/hurt/die/run. `num` = number the parts in the OLD animation order first, so the existing part PNGs keep their numbers.
+    'valkyrie1': ('creature', 'Valkyrie/Valkyrie_1/PNG/Vector Parts', 250, True,
+                  dict(only=['idle', 'blink', 'walk', 'taunt', 'jump', 'run', 'attack', 'hurt', 'die'], num=['idle', 'walk', 'blink', 'taunt', 'jump'])),
 }
 f = sb.f
 r2 = lambda v, n=2: round(v, n) if abs(v - round(v)) > 1e-9 else int(round(v))
@@ -63,7 +65,9 @@ def pack(rid, roots):
     # parts used by the kept animations
     used = {}
     root_e = ET.parse(scml).getroot()
-    for lg, n in picks.items():
+    order = [l for l in ov.get('num', []) if l in picks] + [l for l in picks if l not in ov.get('num', [])]
+    for lg in order:
+        n = picks[lg]
         for t in rig.anims[n].findall('timeline'):
             for k in t.findall('key'):
                 o = k.find('object')
@@ -93,8 +97,13 @@ def pack(rid, roots):
     return kind, dict(dir=out_dir.replace(os.sep, '/') + '/', s=round(s, 4), mir=mir, bb=bb, parts=parts, anims=anims), picks
 
 if __name__ == '__main__':
-    root = sys.argv[1:]; data = {'hero': {}, 'creature': {}}
+    args = [a for a in sys.argv[1:] if not a.startswith('--only=')]; only = [a[7:].split(',') for a in sys.argv[1:] if a.startswith('--only=')]
+    root = args; data = {'hero': {}, 'creature': {}}
+    if only:       # --only=id,id : repack just those rigs and keep every other rig's data exactly as it is in the existing js files
+        for kind, fn in (('hero', 'js/rigs_heroes.js'), ('creature', 'js/rigs_creatures.js')):
+            t = open(fn).read(); data[kind] = json.loads(t[t.index('Object.assign(RIGS, ') + 20:t.rindex(');')])
     for rid in RIGS:
+        if only and rid not in only[0]: continue
         kind, d, picks = pack(rid, root); data[kind][rid] = d
         print(rid, kind, 'parts', len(d['parts']), 'anims', ','.join(picks), 's=%.3f' % d['s'], 'bb', d['bb'])
     for kind, fn in (('hero', 'js/rigs_heroes.js'), ('creature', 'js/rigs_creatures.js')):
