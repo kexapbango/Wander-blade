@@ -3,7 +3,7 @@
 For every rig in RIGS below it
   - copies only the part PNGs that the kept animations use into assets/heroes/<id>/ or assets/creatures/<id>/
   - writes the animation data (compact JSON) into js/rigs_heroes.js and js/rigs_creatures.js
-usage (from the project root):  python3 tools/pack_rigs.py /path/to/creatures_assets/creature
+usage (from the project root):  python3 tools/pack_rigs.py <creature root> [<second creature root> ...]   (a rig's folder is looked up in each root in turn)
 Add a creature = add one line to RIGS and run this again. Needs python3 + numpy + Pillow (only to measure the size)."""
 import sys, os, json, shutil
 import xml.etree.ElementTree as ET
@@ -11,9 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import scml_bake as sb
 
 # logical animation name -> candidate names in the .scml (first one that exists wins)
+# (order matters: part files are numbered in the order the animations first use them, so new animations go at the END to keep old numbers)
 CAND = dict(idle=['Idle', 'Front - Idle'], walk=['Walking'], run=['Running'], attack=['Attacking', 'Slashing'],
-            throw=['Throwing'], hurt=['Hurt'], die=['Dying'])
+            throw=['Throwing'], hurt=['Hurt'], die=['Dying'], blink=['Idle Blinking'], taunt=['Taunt'], jump=['Jump Start'])
+# more .scml animations exist (Kicking, Jump Loop, Sliding, Falling Down...): add a logical name above to pack them
 # id: (kind, folder under the creature root, height of the idle pose in design units, mirror to face left, {overrides})
+NPC = dict(only=['idle', 'blink', 'walk', 'taunt', 'jump'])
 RIGS = {
     'ranger1': ('hero', 'forest_ranger/Forest_Ranger_1/PNG/Vector Parts', 250, False, dict(attack=['Shooting'])),
     'ranger2': ('hero', 'forest_ranger/Forest_Ranger_2/PNG/Vector Parts', 250, False, dict(attack=['Shooting'])),
@@ -29,18 +32,24 @@ RIGS = {
     'ogre':    ('creature', 'Ogre/PNG/Vector Parts', 290, True, {}),
     # Boar King: the rig has 4 views; we use the left-facing one (so no mirror). Its Dying anim is a front view.
     'boar':    ('creature', 'Boar King/PNG/Vector Parts', 400, False,
-                dict(idle=['Left - Idle'], walk=['Left - Walking'], run=['Left - Running'], attack=['Left - Attacking'], hurt=['Left - Hurt'])),
+                dict(idle=['Left - Idle'], blink=['Left - Idle Blinking'], walk=['Left - Walking'], run=['Left - Running'], attack=['Left - Attacking'], hurt=['Left - Hurt'])),
+    # NPC-only creatures (never fight): idle/walk/blink + extras
+    'seer1':     ('creature', 'seer/Seer_1/PNG/Vector Parts', 240, True, NPC),
+    'alchemist2': ('creature', 'bloody_alchemist/Bloody_Alchemist_2/PNG/Vector Parts', 240, True, NPC),
+    'oracle1':   ('creature', 'dark_oracle/Dark_Oracle_1/PNG/Vector Parts', 240, True, NPC),
+    'valkyrie1': ('creature', 'Valkyrie/Valkyrie_1/PNG/Vector Parts', 250, True, NPC),
 }
 f = sb.f
 r2 = lambda v, n=2: round(v, n) if abs(v - round(v)) > 1e-9 else int(round(v))
 CURVE = {'linear': 0, 'instant': 1, 'quadratic': 2, 'cubic': 3}
 
-def pack(rid, root):
+def pack(rid, roots):
     kind, sub, th, mir, ov = RIGS[rid]
-    src = os.path.join(root, sub); scml = os.path.join(src, 'Animations.scml')
+    src = next(os.path.join(r, sub) for r in roots if os.path.isdir(os.path.join(r, sub))); scml = os.path.join(src, 'Animations.scml')
     rig = sb.Rig(scml)
     picks = {}
     for logical, names in CAND.items():
+        if 'only' in ov and logical not in ov['only']: continue       # e.g. NPC-only creatures never fight: keep the data small
         for n in ov.get(logical, names):
             if n in rig.anims: picks[logical] = n; break
     # scale: design units per Spriter unit, so that the idle pose is `th` tall (alpha bbox), like the old baker
@@ -79,11 +88,12 @@ def pack(rid, root):
             ml.append(dict(t=int(f(mk.get('time'))),
                            b=[[int(b.get('id')), int(b.get('parent', -1)), int(b.get('timeline')), int(b.get('key'))] for b in mk.findall('bone_ref')],
                            o=[[int(o.get('id')), int(o.get('parent', -1)), int(o.get('timeline')), int(o.get('key')), int(o.get('z_index', 0))] for o in mk.findall('object_ref')]))
-        anims[lg] = dict(len=int(float(a.get('length'))), ml=ml, tl=tls_out)
+        names = {int(t.get('id')): t.get('name') for t in a.findall('timeline')}
+        anims[lg] = dict(len=int(float(a.get('length'))), tn=[names.get(i, '') for i in range(len(tls_out))], ml=ml, tl=tls_out)
     return kind, dict(dir=out_dir.replace(os.sep, '/') + '/', s=round(s, 4), mir=mir, bb=bb, parts=parts, anims=anims), picks
 
 if __name__ == '__main__':
-    root = sys.argv[1]; data = {'hero': {}, 'creature': {}}
+    root = sys.argv[1:]; data = {'hero': {}, 'creature': {}}
     for rid in RIGS:
         kind, d, picks = pack(rid, root); data[kind][rid] = d
         print(rid, kind, 'parts', len(d['parts']), 'anims', ','.join(picks), 's=%.3f' % d['s'], 'bb', d['bb'])
