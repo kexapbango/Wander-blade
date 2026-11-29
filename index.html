@@ -58,6 +58,9 @@ body.run #panel { transform:none; }
 #statbar svg { width:1.2em; height:1.2em; fill:currentColor; }
 #dayhead { color:#fff; font-size:.9em; margin-top:.1em; }
 #log { flex:1; min-height:0; overflow-y:auto; background:#f9ebcb; border:.18em solid #b48a5a; border-radius:.6em; padding:.5em .7em; font-size:.8em; line-height:1.55; color:#3d2a1a; }
+#talk { display:none; flex-direction:column; gap:.4em; } body.talk #talk { display:flex; } body.talk #next, body.talk #rest { display:none; }
+#talkTx { background:#f9ebcb; border:.18em solid #b48a5a; border-radius:.6em; padding:.5em .7em; font-size:.85em; line-height:1.45; color:#3d2a1a; } #talkTx b { color:#8a4b12; } #talkTx small { color:#9a8268; }
+#talkBtns { display:flex; flex-direction:column; gap:.35em; } #talkBtns .cbtn { font-size:1em; padding:.4em .8em; } #talkBtns .cbtn:disabled { opacity:.45; }
 #log p { margin:0 0 .35em; } #log p:last-child { animation:pop .3s ease; } #log .muted { color:#9a8268; }
 @keyframes pop { from { opacity:0; transform:translateY(.4em); } }
 #next { align-self:center; width:70%; padding:.35em 0; }
@@ -167,6 +170,7 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
       </div>
       <div id="dayhead">Day <span id="day">1</span></div>
       <div id="log"></div>
+      <div id="talk"><div id="talkTx"></div><div id="talkBtns"></div></div>
       <button class="cbtn green" id="next">CONTINUE</button>
       <button class="cbtn grey" id="rest">REST</button>
     </div>
