@@ -1,4 +1,5 @@
-// Looping side-scrolling adventure scene (canvas). Step 3.3: fighters are live Spriter rigs (js/rig.js), enemies planted in world space, dash/shoot/dodge staging.
+// Looping side-scrolling adventure scene (canvas). Fighters are live Spriter rigs (js/rig.js), enemies planted in world space, dash/shoot/dodge staging.
+// Step 3.4: camp (hero sits by a campfire), visitors/NPCs that walk in and talk (speech bubbles), idle blinking, jump dodge.
 // All sizes are in "design units": the screen is 1080 units wide, like the art.
 const Scene = (() => {
   const VIEW = 1080, PATH_H = 366, SPEED = 190;        // units per second while walking
@@ -9,6 +10,9 @@ const Scene = (() => {
   // Arc art: arc 1 uses assets/scene/, arc N uses assets/scene/arcN/ (same file names); any missing file falls back to arc 1's.
   let IMG = {}, RAW = {}, ready = false, charLoaded = 0, arcIdx = -1, theme = {}, loadToken = 0, fxSpeed = 1;
   const CHAR = {};
+  // sprite-sheet effects (made by tools/fx_sheet.py): fw/fh = frame size, ax/ay = anchor (where the effect touches the ground) in the frame, sc = design units per sheet pixel
+  const FX = { campfire: { src: 'assets/fx/campfire.png', fw: 202, fh: 204, cols: 9, n: 45, fps: 15, ax: 101, ay: 198, sc: 1.05 } }, FXI = {};
+  for (const id in FX) { const i = new Image(); i.src = FX[id].src; FXI[id] = i; }
   ['idle', 'walk_a', 'walk_b', 'hit'].forEach(f => { const i = new Image(); i.onload = () => charLoaded++; i.src = 'assets/chars/character_beige_' + f + '.png'; CHAR[f] = i; });
   function loadArc(a) {
     const set = {}, my = ++loadToken, keys = Object.keys(SRC); let n = 0;
@@ -34,11 +38,26 @@ const Scene = (() => {
   const HERO_X = .3, ENEMY_X = .7, FEET = 232, RUN = 430, ACC = 1500;
   const adur = (id, an) => Rig.dur(id, an);
   const ease = u => u * u * (3 - 2 * u);
-  const drawF = (id, an, t, loop, x, feet, flip, sc, flash) => Rig.draw(ctx, id, an, t, loop, x, feet, flip, k * sc, flash);   // feet at (x, feet)
+  const drawF = (id, an, t, loop, x, feet, flip, sc, flash, ov) => Rig.draw(ctx, id, an, t, loop, x, feet, flip, k * sc, flash, ov);   // feet at (x, feet)
+  // idle with a blink every 4th cycle (rigs that have one); `seed` keeps several fighters from blinking in sync
+  const idlePick = (id, t, seed) => { if (!id || !Rig.has(id, 'blink')) return ['idle', t, true]; const L = adur(id, 'idle'), c = Math.floor((t + seed) / L);
+    return c % 4 === 3 ? ['blink', t + seed - c * L, false] : ['idle', t, true]; };
+  // camp: the hero sits by a fire and now and then holds his hands out to it. Poses are bone overrides (see rig.js) per body type; tune the numbers here.
+  const camp = { on: false, sit: 0, fire: 0, t: 0 }, CAMP_FIRE_X = 250;
+  const CAMP_POSES = { ranger: {
+    sit:  { 'Body': { y: -38 }, 'Left Leg': { ang: 70, x: 30, y: -38 }, 'Right Leg': { ang: 76, x: 42, y: -38 }, 'Left Arm': { ang: 14 }, 'Right Arm': { ang: 22 } },
+    warm: { 'Left Arm': { ang: 62 }, 'Right Arm': { ang: 72 } } } };
+  const warmAmt = () => { const c = camp.t % 12; return c < 6 ? 0 : c < 6.6 ? ease((c - 6) / .6) : c < 10.4 ? 1 : c < 11 ? 1 - ease((c - 10.4) / .6) : 0; };
+  function campOv() {
+    const P = CAMP_POSES[heroDef.camp]; if (!P || camp.sit < .01) return null;
+    const ov = {}, w = warmAmt(), sw = Math.sin(camp.t * 3) * 3 * w;
+    for (const nm in P.sit) { const a = P.sit[nm], b = P.warm[nm]; ov[nm] = { ang: camp.sit * ((a.ang || 0) + (b ? (b.ang - (a.ang || 0)) * w + sw : 0)), x: camp.sit * (a.x || 0), y: camp.sit * (a.y || 0) }; }
+    return ov;
+  }
   const mkF = () => ({ x: 0, y: 0, kb: 0, flip: false, anim: 'idle', animT: 0, loop: true, hurtT: 0, hurtD: .3, dodgeT: 0, act: null });
   const hero = Object.assign(mkF(), { dead: false, deadT: 0 });
   let heroDef = { spr: 'ranger1', atkAnim: 'attack', ranged: true, proj: 'arrow' };
-  let enemy = null, shake = 0, freeze = 0, appr = null; const floats = [], projs = [], pending = new Set();
+  let enemy = null, shake = 0, freeze = 0, appr = null; const floats = [], projs = [], bubbles = [], pending = new Set();
   const heroHp = { hp: 0, max: 1, show: false };
   const eTop = e => Rig.top(e.fx) * e.sc;                                                    // height of the fighter above its feet (units)
   const hTop = () => heroDef.legacy ? 250 : Rig.top(heroDef.spr);
@@ -202,15 +221,22 @@ const Scene = (() => {
       const cs = 128 * 2 * k, bob = hero.anim === 'walk' || hero.anim === 'run' ? Math.abs(Math.sin(animT * 11)) * -6 * k : 0;
       ctx.save(); ctx.translate(hx, feet); if (hero.flip) ctx.scale(-1, 1); if (hero.dead) ctx.rotate(Math.min(1, hero.deadT / .4) * -1.3);
       ctx.drawImage(fr, -cs / 2, -cs * .97 + bob - hero.y * k, cs, cs); ctx.restore();
-    } else drawF(heroDef.spr, hero.anim, hero.animT, hero.loop, hx, feet - hero.y * k, hero.flip, 1, 0);
+    } else drawF(heroDef.spr, hero.anim, hero.animT, hero.loop, hx, feet - hero.y * k, hero.flip, 1, 0, campOv());
+    if (camp.fire > .02 && FXI.campfire.complete && FXI.campfire.naturalWidth) {          // campfire in front of the hero
+      const F = FX.campfire, fi = Math.floor(animT * F.fps) % F.n, fs = k * F.sc, fxp = hbx + CAMP_FIRE_X * k, fyp = feet + 8 * k, fl = .8 + .2 * Math.sin(animT * 13);
+      ctx.globalAlpha = camp.fire; ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(fxp, fyp, 78 * k, 15 * k, 0, 0, 7); ctx.fill();
+      ctx.drawImage(FXI.campfire, (fi % F.cols) * F.fw, Math.floor(fi / F.cols) * F.fh, F.fw, F.fh, fxp - F.ax * fs, fyp - F.ay * fs, F.fw * fs, F.fh * fs);
+      const gr = ctx.createRadialGradient(fxp, fyp - 45 * k, 8 * k, fxp, fyp - 45 * k, 300 * k); gr.addColorStop(0, 'rgba(255,170,70,' + (.3 * fl) + ')'); gr.addColorStop(1, 'rgba(255,140,40,0)');
+      ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gr; ctx.fillRect(fxp - 300 * k, fyp - 345 * k, 600 * k, 600 * k); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    }
     let ebx = 0;
     if (enemy) {
       const e = enemy; ebx = (e.wx - camX) * k; const ex = ebx + (e.x + e.kb) * k;
       if (ebx > -400 * k && ebx < W + 500 * k) {
         ctx.globalAlpha = e.alpha;
         ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + e.x * k, feet, 72 * e.sc * k * (e.boss ? 1.3 : 1), 14 * k, 0, 0, 7); ctx.fill();
-        drawF(e.fx, e.anim, e.animT, e.loop, ex, feet, e.flip, e.sc, e.flash > 0 ? e.flash / .15 * .6 : 0);
-        if (e.alpha > .5 && !e.dying) hpBar(ebx, feet, e.hpNow, e.hpMax, e.boss ? '#ff5a5a' : '#ff8a5a', e.boss || e.elite ? e.name : '', e.boss);
+        drawF(e.fx, e.anim, e.animT, e.loop, ex, feet, e.flip, e.sc, e.flash > 0 ? e.flash / .15 * .6 : 0, e.ov);
+        if (e.alpha > .5 && !e.dying && !e.npc) hpBar(ebx, feet, e.hpNow, e.hpMax, e.boss ? '#ff5a5a' : '#ff8a5a', e.boss || e.elite ? e.name : '', e.boss);
         ctx.globalAlpha = 1;
       }
     }
@@ -224,6 +250,18 @@ const Scene = (() => {
       ctx.lineWidth = 10 * k; ctx.strokeStyle = '#2b1d14'; ctx.strokeText(f.text, fx + f.dx * k, fy); ctx.fillStyle = f.color; ctx.fillText(f.text, fx + f.dx * k, fy);
     }
     ctx.globalAlpha = 1;
+    for (const b of bubbles) { if (b.who === 'enemy' && !enemy) continue; bubble(b, b.who === 'hero' ? hbx : ebx, feet - (b.who === 'hero' ? hTop() : eTop(enemy)) * k - 14 * k); }
+  }
+  // speech bubble above a head: text wrapped to ~330 units, tail pointing down at (x, y)
+  function bubble(b, x, y) {
+    const fs = Math.round(32 * k), lh = fs * 1.2, pad = 18 * k, maxW = 330 * k; ctx.font = fs + 'px KF, sans-serif';
+    const lines = []; let cur = ''; for (const w of b.text.split(' ')) { const t = cur ? cur + ' ' + w : w; if (cur && ctx.measureText(t).width > maxW) { lines.push(cur); cur = w; } else cur = t; } lines.push(cur);
+    const tw = Math.max(...lines.map(l => ctx.measureText(l).width)), bw = tw + pad * 2, bh = lines.length * lh + pad * 1.5, bx = Math.max(8 * k, Math.min(W - bw - 8 * k, x - bw / 2)), by = Math.max(8 * k, y - bh - 16 * k);
+    ctx.save(); ctx.globalAlpha = Math.min(1, b.t * 5, (b.dur - b.t) * 4); ctx.lineJoin = 'round'; ctx.lineWidth = 5 * k; ctx.strokeStyle = '#2b1d14'; ctx.fillStyle = '#fff8e6';
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 16 * k) : ctx.rect(bx, by, bw, bh); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 12 * k, by + bh - 1); ctx.lineTo(x, by + bh + 16 * k); ctx.lineTo(x + 12 * k, by + bh - 1); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 10 * k, by + bh - 2); ctx.lineTo(x + 10 * k, by + bh - 2); ctx.strokeStyle = '#fff8e6'; ctx.lineWidth = 7 * k; ctx.stroke();
+    ctx.fillStyle = '#3d2a1a'; ctx.textAlign = 'center'; lines.forEach((l, i) => ctx.fillText(l, bx + bw / 2, by + pad * .9 + lh * (i + .8))); ctx.restore();
   }
 
   // ---- Equip page preview: the selected hero idling ----
@@ -251,25 +289,34 @@ const Scene = (() => {
           vel = want > vel ? Math.min(want, vel + 900 * fdt) : want; const step = vel * fdt;
           if (step >= rem) { camX += Math.max(0, rem); vel = 0; const r = appr; appr = null; r(); } else camX += step;
         } else vel += ((walking ? SPEED : 0) - vel) * Math.min(1, dt * 4), camX += vel * dt;
-        animT += dt;
+        animT += dt; camp.t += dt; camp.sit += ((camp.on ? 1 : 0) - camp.sit) * Math.min(1, dt * 4); camp.fire += ((camp.on ? 1 : 0) - camp.fire) * Math.min(1, dt * 2.5);
+        for (const b of bubbles) b.t += dt; while (bubbles.length && bubbles[0].t > bubbles[0].dur) bubbles.shift();
         shake = Math.max(0, shake - fdt);
         // hero
         const h = hero; h.hurtT = Math.max(0, h.hurtT - fdt); h.dodgeT = Math.max(0, h.dodgeT - fdt); h.kb *= Math.exp(-fdt * 14);
         if (h.dead) { h.deadT += fdt; h.anim = 'die'; h.animT = h.deadT; h.loop = false; }
         else if (h.act) stepAct(h, fdt);
-        else if (h.dodgeT > 0) { const u = 1 - h.dodgeT / .38; h.x = -70 * Math.sin(u * Math.PI); h.y = 34 * Math.sin(u * Math.PI); h.anim = 'idle'; h.animT = animT; h.loop = true; }
+        else if (h.dodgeT > 0) { const u = 1 - h.dodgeT / .38, J = !heroDef.legacy && Rig.has(heroDef.spr, 'jump'); h.x = -70 * Math.sin(u * Math.PI); h.y = 34 * Math.sin(u * Math.PI); h.anim = J ? 'jump' : 'idle'; h.animT = J ? u * .38 : animT; h.loop = !J; }
         else { h.x = 0; h.y = 0; h.flip = false;
           if (h.hurtT > 0) { h.anim = 'hurt'; h.animT = h.hurtD - h.hurtT; h.loop = false; }
           else if (appr && vel > 260 || vel > 330) { h.anim = 'run'; h.animT = animT; h.loop = true; }
           else if (vel > 5) { h.anim = 'walk'; h.animT = animT * 1.5; h.loop = true; }
-          else { h.anim = 'idle'; h.animT = animT; h.loop = true; } }
+          else { [h.anim, h.animT, h.loop] = idlePick(heroDef.legacy ? null : heroDef.spr, animT, 0); } }
         if (h.dodgeT <= 0 && !h.act) h.y = 0;
         // enemy
         if (enemy) { const e = enemy; e.hurtT = Math.max(0, e.hurtT - fdt); e.flash = Math.max(0, e.flash - fdt); e.kb *= Math.exp(-fdt * 14);
           if (e.dying) { e.deadT += fdt; e.act = null; e.anim = 'die'; e.animT = e.deadT; e.loop = false; const hold = adur(e.fx, 'die') + .35;
             if (e.deadT > hold) e.alpha = Math.max(0, 1 - (e.deadT - hold) / .5); if (!e.alpha) enemy = null; }
           else if (e.act) stepAct(e, fdt);
-          else { e.x = 0; e.flip = false; if (e.hurtT > 0) { e.anim = 'hurt'; e.animT = e.hurtD - e.hurtT; e.loop = false; } else { e.anim = 'idle'; e.animT = animT; e.loop = true; } } }
+          else if (e.go) { const g = e.go; e.wx += g.dir * 150 * fdt; e.x = 0; e.flip = g.dir > 0; e.anim = Rig.has(e.fx, 'walk') ? 'walk' : 'idle'; e.animT = animT * 1.5; e.loop = true;   // walks in / out (visitors)
+            if (g.dir < 0 ? e.wx - camX <= g.to : e.wx - camX >= g.to) { e.go = null; g.res(); } }
+          else if (e.emote) { const m = e.emote; m.t += fdt; e.x = 0; e.flip = false; e.loop = true; e.ov = null;                                                          // greeting: taunt anim, or a wave
+            if (Rig.has(e.fx, 'taunt')) { e.anim = 'taunt'; e.animT = m.t; }
+            else { e.anim = 'idle'; e.animT = animT; const arm = Rig.part(e.fx, /left arm/i), u = Math.min(1, m.t / .3, (m.len - m.t) / .3);
+              if (arm) e.ov = { [arm]: { ang: 150 * ease(Math.max(0, u)) + Math.sin(m.t * 10) * 14 * Math.max(0, u) } }; }
+            if (m.t >= m.len) { e.emote = null; e.ov = null; m.res(); } }
+          else { e.x = 0; e.flip = false; if (e.hurtT > 0) { e.anim = 'hurt'; e.animT = e.hurtD - e.hurtT; e.loop = false; } else { [e.anim, e.animT, e.loop] = idlePick(e.fx, animT, e.seed); } }
+          if (e.npc && !e.go && e.wx - camX < -700) enemy = null; }
         for (const p of projs) p.t += fdt; for (let i = projs.length - 1; i >= 0; i--) if (projs[i].t >= projs[i].dur) { const p = projs.splice(i, 1)[0]; p.onHit(); }
         for (const f of floats) f.t += fdt; while (floats.length && floats[0].t > 1.1) floats.shift();
       }
@@ -289,9 +336,9 @@ const Scene = (() => {
     // ---- fighters ----
     setHero(def) { heroDef = def; hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; },
     preview(canvas) { prevCv = canvas; },
-    // e = { fx (rig id), sc, boss, elite, maxhp, name }: planted far to the right in the world; approach() then runs the hero up to it
+    // e = { fx (rig id), sc, boss, elite, maxhp, name, npc (no HP bar: a creature you talk to) }: planted far to the right in the world; approach() then runs the hero up to it
     showEnemy(e) { const sc = (e.sc || 1) * (e.elite ? 1.18 : 1);
-      enemy = Object.assign(mkF(), { fx: e.fx, boss: !!e.boss, elite: !!e.elite, name: e.name || '', sc, wx: camX + 1300, hpNow: e.maxhp || 1, hpMax: e.maxhp || 1,
+      enemy = Object.assign(mkF(), { fx: e.fx, npc: !!e.npc, seed: Math.random() * 6, ov: null, boss: !!e.boss, elite: !!e.elite, name: e.name || '', sc, wx: camX + 1300, hpNow: e.maxhp || 1, hpMax: e.maxhp || 1,
         alpha: 1, flash: 0, dying: false, deadT: 0 }); },
     approach() { return mkPromise(res => { if (!enemy) return res(); appr = res; }); },
     attack,                                         // resolves when the hit lands (dash+strike or projectile)
@@ -299,13 +346,21 @@ const Scene = (() => {
     heroHp(hp, max, show) { heroHp.hp = hp; heroHp.max = max; heroHp.show = show; },
     setSpeed(x) { fxSpeed = x; },
     setArc(a, th) { if (a === arcIdx) return; arcIdx = a; theme = th || {}; loadArc(a); },
+    // ---- camp, visitors, speech ----
+    setCamp(on) { camp.on = on; },                                                   // hero sits by a campfire
+    walkIn(stand) { return mkPromise(res => { if (!enemy) return res(); enemy.wx = camX + 1350; enemy.go = { dir: -1, to: stand, res }; }); },   // the enemy/visitor walks in to screen unit `stand`
+    walkOut() { return mkPromise(res => { if (!enemy) return res(); enemy.go = { dir: 1, to: 1500, res }; }); },
+    turnHostile(maxhp) { if (enemy) { enemy.npc = false; enemy.hpNow = enemy.hpMax = maxhp; } },     // a friendly-looking creature turns out to be an enemy
+    greet(secs) { return mkPromise(res => { if (!enemy) return res(); enemy.emote = { t: 0, len: secs || 1.2, res }; }); },
+    say(text, who, dur) { who = who || 'enemy'; for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].who === who) bubbles.splice(i, 1); bubbles.push({ text, who, t: 0, dur: dur || 3 }); },
     killEnemy() { if (enemy) { enemy.dying = true; enemy.deadT = 0; } },
-    clearEnemy() { enemy = null; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
+    clearEnemy() { enemy = null; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
     heroDie() { hero.act = null; hero.dead = true; hero.deadT = 0; hero.x = hero.y = 0; },
     dodge(who) { if (who === 'hero' && !hero.act) hero.dodgeT = .38; },
     hurt(who, big) { const f = who === 'hero' ? hero : enemy; if (!f) return;
       const id = who === 'hero' ? (heroDef.legacy ? null : heroDef.spr) : f.fx; f.hurtD = id && Rig.has(id, 'hurt') ? adur(id, 'hurt') : .3; f.hurtT = f.hurtD; f.kb = big ? 48 : 26; if (who === 'enemy') f.flash = .15; if (big) shake = .2; },
     float(text, color, who, big) { floats.push({ text, color, who, big, t: 0, dx: (Math.random() - .5) * 60, dy: -floats.filter(f => f.t < .3 && f.who === who).length * 36 }); },
+    _camp: CAMP_POSES, _camp_t: camp,                // testing/tuning helpers
     _skip(units) { camX += units; },                // testing helper: jump along the street
     resize,
   };

@@ -1,5 +1,5 @@
 // ===== Step 3: idle adventure loop =====
-// Turn-based fights (you -> enemy -> you ...), encounters, EXP + card picks, hunger, resting (also offline), losing, arcs.
+// Turn-based fights (you -> enemy -> you ...), encounters (fights, events, creatures that talk), EXP + card picks, hunger, resting by a campfire (also offline), losing, arcs.
 // All tuning numbers live in T so balancing is easy.
 const T = {
   NODES_PER_DAY: 7,
@@ -86,7 +86,7 @@ function setBusy(b) { busy = b; $('next').disabled = b; $('rest').disabled = b; 
 function setTitle() { $('stageName').textContent = (S.arc + 1) + '. ' + stage(S.arc).name; Scene.setArc(S.arc % STAGES.length, stage(S.arc).theme); }
 
 function setMode(m) {
-  mode = m; document.body.classList.toggle('run', m === 'run'); document.body.classList.toggle('rest', m === 'rest');
+  mode = m; document.body.classList.toggle('run', m === 'run'); document.body.classList.toggle('rest', m === 'rest'); Scene.setCamp(m === 'rest');
   Scene.setWalking(m === 'run' && !busy); Scene.setGround(m === 'run' ? T.GROUND_RUN : T.GROUND_IDLE);
   $('start').textContent = m === 'rest' ? 'CONTINUE · DAY ' + run.day : 'START';
   if (m === 'run') {
@@ -124,14 +124,14 @@ function wait(ms) {
 }
 
 // waits for a scene action (dash, shot, run-up); stops if the run was abandoned/lost meanwhile
-async function sc(p) { const id = run && run.id; await p; if (!run || run.id !== id) throw 'abort'; }
+async function sc(p) { const id = run && run.id, v = await p; if (!run || run.id !== id) throw 'abort'; return v; }
 
 // ---------- day plan ----------
 function planDay() {
   // ~3 fights a day + 3 other slots (? / event / loot), shuffled; each day ends with a tough fight, the arc's last day with its boss
   const last = run.day >= daysInArc(S.arc);
   const slots = ['fight', 'fight', 'fight', pick(['?', 'event']), pick(['?', 'loot']), pick(['?', 'event', 'loot'])].sort(() => Math.random() - .5);
-  run.plan = slots.map(t => ({ t, real: t === '?' ? pick(['fight', 'loot', 'berries', 'trap', 'traveler', 'nothing']) : t === 'event' ? pick(['berries', 'trap', 'traveler']) : t }));
+  run.plan = slots.map(t => ({ t, real: t === '?' ? pick(['fight', 'loot', 'berries', 'trap', 'npc', 'npc', 'nothing']) : t === 'event' ? pick(['berries', 'trap', 'npc']) : t }));
   run.plan.push(last ? { t: 'boss', real: 'boss' } : { t: 'elite', real: 'elite' });
 }
 
@@ -172,9 +172,10 @@ async function enemyAttack(e, p, st) {
   if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp, e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); }
   showStats();
 }
-async function fight(e) {
-  Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : '');
-  await sc(Scene.approach()); Scene.setWalking(false); await wait(450);
+async function fight(e, planted) {        // planted = the creature is already standing there (an ambusher): it just turns hostile
+  if (planted) { Scene.turnHostile(e.maxhp); log(e.intro, 'warn'); }
+  else { Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : ''); await sc(Scene.approach()); }
+  Scene.setWalking(false); await wait(450);
   const p = stats(), st = { attacks: 0, hitTaken: false };
   for (let turn = 0; turn < 300; turn++) {
     // your turn: normal hits, each can start a combo chain
@@ -259,8 +260,8 @@ function chooseCard() {
 
 // ---------- events ----------
 const TRAVELERS = [
-  { t: 'A traveling cook shares a hot meal. +20% ATK for the next 3 fights.', stat: 'atk', mult: 1.2, fights: 3 },
-  { t: 'A blacksmith polishes your armor. +30% DEF for the next 3 fights.', stat: 'def', mult: 1.3, fights: 3 },
+  { t: 'A traveling cook shares a hot meal. +20% ATK for the next 3 fights.', say: 'Hot meal? Eat up, friend!', stat: 'atk', mult: 1.2, fights: 3 },
+  { t: 'A blacksmith polishes your armor. +30% DEF for the next 3 fights.', say: 'Let me polish that armor.', stat: 'def', mult: 1.3, fights: 3 },
   { t: 'You step in sticky mud. -15% DEF for the next 2 fights.', stat: 'def', mult: .85, fights: 2 },
   { t: 'A bee stings your sword hand. -10% ATK for the next 2 fights.', stat: 'atk', mult: .9, fights: 2 },
 ];
@@ -274,15 +275,88 @@ async function event(type) {
   } else if (type === 'trap') {
     const d = Math.max(1, Math.round(p.maxhp * .12)); run.hp = Math.max(1, run.hp - d);
     Scene.hurt('hero', true); Scene.float('-' + d, '#ff6b6b', 'hero'); GSFX('hurt'); log(pick(EVENTS.trap) + ` -${d} HP.`, 'warn');
-  } else if (type === 'traveler') {
-    const t = pick(TRAVELERS); run.effects.push({ stat: t.stat, mult: t.mult, fights: t.fights }); log(t.t, t.mult > 1 ? 'good' : 'warn');
   } else log(pick(EVENTS.nothing), 'muted');
   showStats(); await wait(600);
 }
 async function resolve(n) {
   if (n.real === 'fight' || n.real === 'elite') return fight(makeEnemy(pick(stage(S.arc).pool), n.real));
   if (n.real === 'boss') return fight(makeBoss());
+  if (n.real === 'npc') return npcMeet();
   await event(n.real === 'loot' ? 'treasure' : n.real); return true;
+}
+
+// ---------- creatures that talk instead of fight (hidden role: the look of a creature never tells what it wants) ----------
+let talkRes = null;
+function talk(who, text, choices) {          // text + buttons in the panel; resolves with the index of the chosen button (-1 if cancelled)
+  $('talkTx').innerHTML = `<b>${who}:</b> ${text}`; $('talkBtns').innerHTML = '';
+  choices.forEach((c, i) => { const b = document.createElement('button'); b.className = 'cbtn ' + (c.cls || 'green'); b.textContent = c.label; b.disabled = !!c.off; b.onclick = () => { SFX('click_001'); closeTalk(i); }; $('talkBtns').appendChild(b); });
+  document.body.classList.add('talk'); SFX('open_001');
+  return new Promise(res => { talkRes = res; });
+}
+function closeTalk(i) { document.body.classList.remove('talk'); const r = talkRes; talkRes = null; if (r) r(i === undefined ? -1 : i); }
+const NPC_ROLES = [['merchant', 3], ['gift', 3], ['healer', 2], ['gambler', 2], ['shrine', 2], ['ambush', 2]];
+const cap = x => x[0].toUpperCase() + x.slice(1);
+const spend = c => { S.coins = Math.max(0, S.coins - c); };
+const buff = (stat, mult, fights, text) => { run.effects.push({ stat, mult, fights }); log(text, 'good'); GSFX('magic'); };
+async function npcMeet(force) {                  // force = a role id, for testing
+  const a = S.arc, tot = NPC_ROLES.reduce((x, r) => x + r[1], 0); let r = Math.random() * tot, role = NPC_ROLES[0][0];
+  for (const [id, w] of NPC_ROLES) if ((r -= w) < 0) { role = id; break; }
+  if (force) role = force;
+  let c, key = null;
+  if (role === 'ambush') { key = pick(stage(a).pool); c = { fx: ENEMIES[key].fx, name: (NPCS.find(n => n.fx === ENEMIES[key].fx) || { name: ENEMIES[key].name.toLowerCase() }).name }; }
+  else c = pick(NPCS);
+  const N = cap(c.name), p = stats();
+  Scene.showEnemy({ fx: c.fx, npc: true, maxhp: 1 });
+  const an = (/^[aeiou]/.test(c.name) ? 'an ' : 'a ') + c.name;
+  log(pick([`${cap(an)} is waiting by the road.`, `You meet ${an} on the road.`, `${cap(an)} steps out and waves.`]));
+  await sc(Scene.approach()); Scene.setWalking(false); await wait(300);
+  await sc(Scene.greet(1.1));
+  const bye = async (line, cls) => { if (line) log(line, cls || ''); showStats(); Scene.say(pick(['Safe travels!', 'Farewell, traveler.', 'Good luck out there.', 'See you on the road.']), 'enemy', 2); await wait(1300); };
+  if (role === 'merchant') {
+    const meal = Math.round(8 * (1 + .5 * a)), salve = Math.round(14 * (1 + .5 * a));
+    Scene.say('Fine wares, fair prices!', 'enemy', 3);
+    const i = await sc(talk(N, 'Hungry? Hurt? I sell what a traveler needs. <small>(Items and cards come later.)</small>',
+      [{ label: `Hot meal · ${meal} coins (+40 hunger)`, off: S.coins < meal }, { label: `Salve · ${salve} coins (+35% HP)`, off: S.coins < salve }, { label: 'No thanks', cls: 'grey' }]));
+    if (i === 0) { spend(meal); run.hunger = Math.min(100, run.hunger + 40); Scene.float('+40 hunger', '#7be07b', 'hero'); GSFX('coin'); await bye(`You buy a hot meal for ${meal} coins. +40 hunger.`); }
+    else if (i === 1) { spend(salve); heal(p.maxhp * .35, p); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`You buy a salve for ${salve} coins. +35% HP.`); }
+    else await bye('You wave the merchant off.', 'muted');
+  } else if (role === 'gift') {
+    Scene.say('I have a gift for you!', 'enemy', 3);
+    const i = await sc(talk(N, 'You look like you could use a hand. Choose one.', [{ label: 'A hot meal · +20% ATK (3 fights)' }, { label: 'Polished armor · +30% DEF (3 fights)' }, { label: 'A lesson · learn a skill' }]));
+    if (i === 0) buff('atk', 1.2, 3, 'You eat well. +20% ATK for the next 3 fights.');
+    else if (i === 1) buff('def', 1.3, 3, 'Your armor shines. +30% DEF for the next 3 fights.');
+    else if (i === 2) await sc(chooseCard());
+    await bye();
+  } else if (role === 'healer') {
+    const cost = Math.round(12 * (1 + .5 * a));
+    Scene.say('You look hurt. Let me help.', 'enemy', 3);
+    const i = await sc(talk(N, 'I know a bit about healing.', [{ label: 'Accept help · free (+40% HP)' }, { label: `Full treatment · ${cost} coins (full HP, curses removed)`, off: S.coins < cost }, { label: 'No thanks', cls: 'grey' }]));
+    if (i === 0) { heal(p.maxhp * .4, p); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye('Warm hands, quick work. +40% HP.', 'good'); }
+    else if (i === 1) { spend(cost); run.hp = p.maxhp; run.effects = run.effects.filter(x => x.mult >= 1); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`Fully healed for ${cost} coins.`, 'good'); }
+    else await bye('You decline politely.', 'muted');
+  } else if (role === 'gambler') {
+    const b1 = Math.round(10 * (1 + .5 * a)), b2 = b1 * 3;
+    Scene.say('Feeling lucky, traveler?', 'enemy', 3);
+    const i = await sc(talk(N, 'Double or nothing. A coin toss, fair and square.', [{ label: `Bet ${b1} coins`, off: S.coins < b1 }, { label: `Bet ${b2} coins`, off: S.coins < b2 }, { label: 'Walk away', cls: 'grey' }]));
+    if (i === 0 || i === 1) { const bet = i ? b2 : b1;
+      if (Math.random() < .5) { gain(bet, 0); Scene.float('+' + bet, '#ffd23f', 'hero'); GSFX('coin'); await bye(`You win! +${bet} coins.`, 'good'); }
+      else { spend(bet); Scene.float('-' + bet, '#ff6b6b', 'hero'); GSFX('hurt'); await bye(`You lose. -${bet} coins.`, 'warn'); } }
+    else await bye('You walk away.', 'muted');
+  } else if (role === 'shrine') {
+    const coin = Math.round(18 * (1 + .5 * a));
+    Scene.say('Power asks a price...', 'enemy', 3);
+    const i = await sc(talk(N, 'I can lend you strength, for a price.', [{ label: 'Offer 20% HP · +25% ATK (4 fights)', off: run.hp <= p.maxhp * .25 }, { label: `Offer ${coin} coins · +25% DEF (4 fights)`, off: S.coins < coin }, { label: 'No thanks', cls: 'grey' }]));
+    if (i === 0) { run.hp = Math.max(1, run.hp - Math.round(p.maxhp * .2)); Scene.hurt('hero', false); buff('atk', 1.25, 4, 'You pay in blood. +25% ATK for the next 4 fights.'); await bye(); }
+    else if (i === 1) { spend(coin); buff('def', 1.25, 4, `You pay ${coin} coins. +25% DEF for the next 4 fights.`); await bye(); }
+    else await bye('You refuse the offer.', 'muted');
+  } else {                                                         // ambush: friendly until you let your guard down
+    Scene.say('Well met, traveler!', 'enemy', 3);
+    await sc(talk(N, 'Fine day for a walk, isn\'t it? Come, share the road with me.', [{ label: 'Greet them' }, { label: 'Keep walking', cls: 'grey' }]));
+    Scene.say('Hand over your coins!', 'enemy', 2.5); Scene.hurt('enemy', false); await wait(700);
+    const e = makeEnemy(key, 'fight'); e.intro = `It was a trap! The ${c.name} attacks!`;
+    return fight(e, true);
+  }
+  return true;
 }
 
 // ---------- run flow ----------
@@ -298,6 +372,7 @@ async function startOrContinue() {
     if (run.hunger <= 0 && !await ask('Starving!', 'You have no hunger left. Every step will cost ' + Math.round(T.STARVE_HP * 100) + '% of your max HP until you eat or rest. Go anyway?', 'Go')) return;
     run.starveOk = run.hunger <= 0; log('You get back on the road.', 'muted');
   }
+  if (visiting) Scene.clearEnemy();                        // a camp visitor is sent off when you get back on the road
   setMode('run'); SFX('open_001');
 }
 async function nextStep() {
@@ -309,8 +384,8 @@ async function nextStep() {
     else { const l = Math.max(1, Math.round(p.maxhp * T.STARVE_HP)); run.hp = Math.max(1, run.hp - l); log('Starving... -' + l + ' HP.', 'warn'); Scene.float('-' + l, '#ff6b6b', 'hero'); }
     showStats(); Scene.setWalking(true); await wait(700);
     const n = run.plan[run.node];
-    if (!await resolve(n)) return lose();
-    if (n.real === 'boss') return arcCleared();
+    if (!await resolve(n)) return await lose();          // `await`, so the finally below does not restart walking while the death message is open
+    if (n.real === 'boss') return await arcCleared();
     run.node++;
     if (run.node >= T.NODES_PER_DAY) { run.day++; run.node = 0; planDay(); log('Day ' + run.day + ' begins.', 'muted'); }
     drawTrack(); Scene.setWalking(true); save();
@@ -333,26 +408,43 @@ async function arcCleared() {
 }
 
 // ---------- resting (in the app and while it is closed) ----------
+// each event: f(run) applies it and returns { t: log text, fl/col: floating text over the hero, say: override of the visitor's line }; vis = a creature walks up to the camp and says it
 const REST_EVENTS = [
-  r => { r.hunger = Math.min(100, r.hunger + 10); return 'You forage some berries. +10 hunger.'; },
-  r => { const c = Math.round(rnd(3, 8) * (1 + .5 * S.arc) * stats().coinMul); gain(c, 0); return `A passing merchant tips you ${c} coins.`; },
-  r => { gain(0, 1); return 'You find some scrap near your camp. +1 scrap.'; },
-  r => { const t = pick(TRAVELERS.slice(0, 2)); r.effects.push({ stat: t.stat, mult: t.mult, fights: t.fights }); return t.t; },
-  () => 'A deer wanders by. Peaceful.',
+  { f: r => { r.hunger = Math.min(100, r.hunger + 10); return { t: 'You forage some berries. +10 hunger.', fl: '+10 hunger', col: '#7be07b' }; } },
+  { vis: 'Rest well, friend. Here, take this.', f: () => { const c = Math.round(rnd(3, 8) * (1 + .5 * S.arc) * stats().coinMul); gain(c, 0); return { t: `A passing merchant tips you ${c} coins.`, fl: '+' + c, col: '#ffd23f' }; } },
+  { f: () => { gain(0, 1); return { t: 'You find some scrap near your camp. +1 scrap.', fl: '+1 scrap', col: '#cfd8e3' }; } },
+  { vis: true, f: r => { const t = pick(TRAVELERS.slice(0, 2)); r.effects.push({ stat: t.stat, mult: t.mult, fights: t.fights }); return { t: t.t, say: t.say }; } },
+  { vis: 'Nice fire. Mind if I warm up a moment?', f: () => ({ t: 'A wanderer warms up at your fire, nods, and moves on.' }) },
 ];
-function restFor(sec, evSec = T.REST_EVENT_SEC) {   // apply `sec` seconds of resting; returns event texts
+function restFor(sec, evSec = T.REST_EVENT_SEC) {   // apply `sec` seconds of resting; returns event texts (and .ev with what to show for each)
   const p = stats();
   run.hunger = Math.min(100, run.hunger + sec / T.REST_HUNGER_SEC);
   heal(p.maxhp * .01 * sec / T.REST_HP_SEC, p);
-  run.restT = (run.restT || 0) + sec; const out = [];
-  while (run.restT >= evSec) { run.restT -= evSec; out.push(pick(REST_EVENTS)(run)); }
+  run.restT = (run.restT || 0) + sec; const out = []; out.ev = [];
+  while (run.restT >= evSec) { run.restT -= evSec; const e = pick(REST_EVENTS), o = e.f(run); out.push(o.t); out.ev.push({ vis: o.say || (e.vis === true ? '' : e.vis), fl: o.fl, col: o.col }); }
   return out;
+}
+// live view of a rest event (only while the app is open on the Adventure page): a creature walks up to the camp, says its line, and leaves
+let visiting = false;
+async function restShow(m) {
+  if (visiting || mode !== 'rest' || !run || !$('cv').offsetParent) return;
+  if (!m.vis) { if (m.fl) Scene.float(m.fl, m.col, 'hero'); return; }
+  visiting = true; const id = run.id, ok = () => mode === 'rest' && run && run.id === id;
+  try {
+    Scene.showEnemy({ fx: pick(NPCS).fx, npc: true, maxhp: 1 });
+    await Scene.walkIn(800); if (!ok()) return;
+    await Scene.greet(1); if (!ok()) return;
+    Scene.say(m.vis, 'enemy', 3.4); if (m.fl) Scene.float(m.fl, m.col, 'hero');
+    await wait(3400); if (!ok()) return;
+    await Scene.walkOut();
+  } catch (e) { if (e !== 'abort') throw e; }
+  finally { visiting = false; if (mode === 'rest') Scene.clearEnemy(); }
 }
 let restSave = 0, lastTick = Date.now();
 setInterval(() => {   // uses real elapsed time, so time with the app minimised counts too
   const now = Date.now(), sec = Math.min(T.OFFLINE_CAP_H * 3600, (now - lastTick) / 1000); lastTick = now;
   if (mode !== 'rest' || !run) return;
-  for (const t of restFor(sec)) { log(t); $('restNote').textContent = 'Resting... ' + t; }
+  const evs = restFor(sec); evs.forEach((t, i) => { log(t); $('restNote').textContent = 'Resting... ' + t; if (sec < 5) restShow(evs.ev[i]); });
   showStats(); if (++restSave % 5 === 0) save();
 }, 1000);
 
@@ -366,7 +458,7 @@ $('resume').onclick = () => setPause(false);
 $('abandon').onclick = async () => {
   if (!await ask('Abandon run?', 'Your hero goes back to Day 1.', 'Yes')) return;
   if (!await ask('Are you sure?', 'Your run level and skills will be lost. Coins, scrap and equipment are kept.', 'Abandon')) return;
-  run = S.run = null; save(); paused = false; Scene.setPaused(false); $('pauseOv').classList.remove('on'); Scene.clearEnemy(); setBusy(false); setMode('idle');
+  run = S.run = null; save(); paused = false; Scene.setPaused(false); $('pauseOv').classList.remove('on'); closeTalk(); Scene.clearEnemy(); setBusy(false); setMode('idle');
 };
 
 // ---------- hero select (Equip tab: < and > swap the hero between runs) ----------

@@ -58,10 +58,18 @@ const CARDS = [
 const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff'] };
 
 // Playable heroes (swap them on the Equip tab). base = overrides on HERO_BASE. ranged heroes shoot, the others dash in and strike.
-// atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
+// camp = which camp pose set (CAMP_POSES in scene.js) the hero uses when sitting by the fire, atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
 const HEROES = [
-  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:110, atk:17, def:3, crit:.10 } },
-  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:100, atk:13, def:3, crit:.12, combo:.2, dodge:.10 } },
-  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:8 } },
+  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:110, atk:17, def:3, crit:.10 } },
+  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:100, atk:13, def:3, crit:.12, combo:.2, dodge:.10 } },
+  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:8 } },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
+];
+
+// Creatures you can meet on the road or at camp without fighting. Their LOOK says nothing about what they want (that is the point).
+// fx = rig id (js/rigs_creatures.js); name = how the log calls them. ENEMIES creatures can show up here too, and any ENEMIES creature can turn out to be an ambusher.
+const NPCS = [
+  { fx:'seer1',     name:'seer' },     { fx:'alchemist2', name:'alchemist' }, { fx:'oracle1', name:'oracle' }, { fx:'valkyrie1', name:'valkyrie' },
+  { fx:'goblin',    name:'goblin' },   { fx:'orc',        name:'orc' },       { fx:'ogre',    name:'ogre' },    { fx:'satyr1',    name:'satyr' },
+  { fx:'golem1',    name:'golem' },
 ];

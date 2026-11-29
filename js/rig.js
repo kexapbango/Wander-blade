@@ -1,7 +1,9 @@
 // Live Spriter (.scml) rig player. Data: js/rigs_heroes.js + js/rigs_creatures.js (made by tools/pack_rigs.py), parts: assets/heroes|creatures/<id>/.
-// Rig.draw(ctx, id, anim, t, loop, x, feet, turn, u, flash) draws the pose at time t (seconds) with its feet origin at (x, feet).
+// Rig.draw(ctx, id, anim, t, loop, x, feet, turn, u, flash, ov) draws the pose at time t (seconds) with its feet origin at (x, feet).
 //   u = pixels per design unit, turn = face the other way than the rig's normal facing, flash = 0..1 white-ish hit flash.
-// Anim names: idle, walk, run, attack, throw, hurt, die (a rig may lack some; run falls back to walk, then idle).
+// Anim names: idle, blink, walk, run, attack, throw, hurt, die, taunt, jump (a rig may lack some; run falls back to walk, then idle).
+// ov = optional pose overrides on top of the animation: { 'Left Arm': { ang, x, y }, ... }. The key is the name of a PART (as in the .scml);
+//   the offset is added to the BONE that part hangs on, so the arm swings together with its hand. ang = degrees (counter-clockwise), x/y in Spriter units.
 const RIGS = {};
 const Rig = (() => {
   const IMGS = {};
@@ -34,13 +36,16 @@ const Rig = (() => {
     return { x: L(a[X], b[X]), y: L(a[Y], b[Y]), ang: L(a[AN], ab), sx: L(a[SX], b[SX]), sy: L(a[SY], b[SY]), a: L(a[AL], b[AL]), k: a };
   }
   // list of drawable parts at time t (ms), sorted back to front
-  function pose(an, t, loop) {
+  function pose(an, t, loop, ov) {
     if (loop) t = ((t % an.len) + an.len) % an.len; else t = Math.min(t, an.len);
     let mk = an.ml[0]; for (const k of an.ml) if (k.t <= t) mk = k;
+    let bAdd = null, oAdd = null;
+    if (ov) { bAdd = {}; oAdd = {}; for (const o of mk.o) { const d = ov[an.tn[o[2]]]; if (d) { if (o[1] >= 0) bAdd[o[1]] = d; else oAdd[o[0]] = d; } } }
+    const add = (w, d) => { if (d) { w.ang += d.ang || 0; w.x += d.x || 0; w.y += d.y || 0; } return w; };
     const bones = {};
-    for (const b of mk.b) bones[b[0]] = unmap(val(an, b, t, loop), b[1] >= 0 ? bones[b[1]] : null);
+    for (const b of mk.b) bones[b[0]] = unmap(add(val(an, b, t, loop), bAdd && bAdd[b[0]]), b[1] >= 0 ? bones[b[1]] : null);
     const out = [];
-    for (const o of mk.o) { const w = unmap(val(an, o, t, loop), o[1] >= 0 ? bones[o[1]] : null); w.z = o[4]; out.push(w); }
+    for (const o of mk.o) { const w = unmap(add(val(an, o, t, loop), oAdd && oAdd[o[0]]), o[1] >= 0 ? bones[o[1]] : null); w.z = o[4]; out.push(w); }
     return out.sort((p, q) => p.z - q.z);
   }
   function paint(ctx, id, objs, x, feet, face, S, alpha) {
@@ -53,13 +58,14 @@ const Rig = (() => {
     }
   }
   return {
+    part: (id, re) => (RIGS[id].anims.idle.tn.find(n => re.test(n)) || null),   // name of a part of this rig (for pose overrides), or null
     has: (id, an) => !!(RIGS[id] && RIGS[id].anims[an]),
     dur: (id, an) => get(id, an).len / 1000,                 // length of an animation in seconds
     top: id => RIGS[id].bb[2],                                // height of the idle pose above the feet (design units)
     box: id => RIGS[id].bb,                                   // [left, right, top] of the idle pose around the feet origin
-    draw(ctx, id, an, t, loop, x, feet, turn, u, flash) {
+    draw(ctx, id, an, t, loop, x, feet, turn, u, flash, ov) {
       if (!ready(id)) return; const m = RIGS[id], a = get(id, an), face = (m.mir !== !!turn) ? -1 : 1, S = u * m.s;
-      const objs = pose(a, t * 1000, loop), base = ctx.globalAlpha;
+      const objs = pose(a, t * 1000, loop, ov), base = ctx.globalAlpha;
       ctx.imageSmoothingQuality = 'high';
       paint(ctx, id, objs, x, feet, face, S, base);
       if (flash > 0) { ctx.globalCompositeOperation = 'lighter'; paint(ctx, id, objs, x, feet, face, S, base * flash); ctx.globalCompositeOperation = 'source-over'; }
