@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>Wanderblade</title>
 <style>
-@font-face { font-family: KF; src: url('assets/font/KenneyFuture.ttf'); }
+@font-face { font-family: KF; src: url('assets/font/KenneyFuture.ttf?v=39'); }
 :root { --ink:#2b1d14; --cream:#f6e8c8; --orange:#ffa62b; --st:env(safe-area-inset-top,0px); --sb:env(safe-area-inset-bottom,0px); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin:0; height:100%; background:#120d09; font-family: KF, system-ui, sans-serif; color:var(--ink); overflow:hidden; user-select:none; }
@@ -18,10 +18,10 @@ html, body { margin:0; height:100%; background:#120d09; font-family: KF, system-
 #wrap { position:fixed; top:0; bottom:0; left:50%; transform:translateX(-50%); height:100vh; height:100dvh; width:100%; max-width:calc(100vh * 9 / 16); max-width:calc(100dvh * 9 / 16); background:var(--cream); overflow:hidden; overflow:clip; }
 @media (max-aspect-ratio: 9/16) { #wrap { max-width:none; } }
 /* 9-slice helpers built from the Kenney UI pack */
-.panel { border:.9em solid transparent; border-image:url(assets/ui/panel_brown.png) 24 fill / .9em stretch; }
-.dark  { border:.9em solid transparent; border-image:url(assets/ui/panel_brown_dark.png) 24 fill / .9em stretch; color:#fff; }
-.btn { font-family:inherit; font-size:1em; color:#4a2f18; border:.7em solid transparent; border-image:url(assets/ui/button_brown.png) 20 fill / .7em stretch; background:none; padding:.2em .9em; cursor:pointer; }
-.btn.red { border-image-source:url(assets/ui/button_red.png); } .btn.grey { border-image-source:url(assets/ui/button_grey.png); }
+.panel { border:.9em solid transparent; border-image:url(assets/ui/panel_brown.png?v=39) 24 fill / .9em stretch; }
+.dark  { border:.9em solid transparent; border-image:url(assets/ui/panel_brown_dark.png?v=39) 24 fill / .9em stretch; color:#fff; }
+.btn { font-family:inherit; font-size:1em; color:#4a2f18; border:.7em solid transparent; border-image:url(assets/ui/button_brown.png?v=39) 20 fill / .7em stretch; background:none; padding:.2em .9em; cursor:pointer; }
+.btn.red { border-image-source:url(assets/ui/button_red.png?v=39); } .btn.grey { border-image-source:url(assets/ui/button_grey.png?v=39); }
 .btn:active { transform:translateY(.12em); }
 /* top bar */
 #top { position:absolute; left:0; right:0; top:0; height:calc(7% + var(--st)); display:flex; gap:.5em; padding:calc(.5em + var(--st)) .5em .5em; align-items:center; z-index:5; font-size:.8em; background:#3a2718; }
@@ -112,6 +112,22 @@ body.rest #restNote { display:block; }
 .node.elite { border-color:#f08a3c; color:#ffb27f; }
 #statbar .xp { min-width:5.5em; } .xbar { flex:1; height:.45em; background:#0008; border-radius:1em; overflow:hidden; } .xbar i { display:block; height:100%; width:0; background:#5cc0ff; transition:width .3s; }
 .hbar i.empty { background:#e04848; }
+#upPanel { position:absolute; inset:.4em; overflow-y:auto; font-size:.85em; color:#4a2f18; }
+#upHead { display:flex; align-items:center; justify-content:space-between; gap:.5em; margin-bottom:.2em; } #upHead b { flex:1; text-align:center; font-size:1.1em; }
+#upHead button { width:2.2em; height:2.2em; border:.15em solid #3a2718; border-radius:.5em; background:#7b5a3a; color:#fff; padding:0; } #upHead button svg { width:1.2em; height:1.2em; fill:#fff; }
+#upPanel h4 { margin:.7em 0 .3em; font-size:.95em; border-bottom:.12em solid #7b5a3a55; } .upnote { margin:.2em 0; font-size:.8em; color:#7b5a3a; text-align:center; }
+.uprow { display:flex; align-items:center; gap:.35em; padding:.35em .2em; border-bottom:.08em solid #7b5a3a33; } .uprow .un { flex:1; min-width:0; line-height:1.25; }
+.uprow .un b { display:block; } .uprow.sub { padding-left:1.1em; background:#7b5a3a12; } .uprow .un small { display:block; font-size:.78em; color:#6b4a2a; }
+.uprow .ub { width:1.9em; height:1.9em; border:.12em solid #3a2718; border-radius:.4em; background:#7b5a3a; color:#fff; font-size:1em; padding:0; } .uprow .ub:disabled { opacity:.35; }
+.uprow .ubuy { font-size:.8em; padding:.3em .5em; min-width:5.2em; } .uprow .ubuy:disabled { opacity:.5; }
+.hbar, .bar { position:relative; } .hbar span, .bar span { position:absolute; inset:0; text-align:center; font-size:.75em; line-height:1.25em; color:#fff; text-shadow:0 .08em 0 #000a; }
+#bagBtn { position:absolute; left:.5em; top:.5em; width:3.4em; height:3.4em; padding:0; border:0; background:#0005; border-radius:.8em; z-index:4; }
+#bagBtn img { width:85%; margin-top:5%; } #bagBtn b { position:absolute; right:-.2em; bottom:-.2em; min-width:1.4em; padding:0 .25em; background:#2b1d14; color:#fff; border-radius:1em; font-size:.8em; }
+#bagGrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:.5em; margin:.4em 0 .6em; }
+.slot { aspect-ratio:137/148; padding:0; border:0; background:url(assets/ui/slot.png?v=39) center/100% 100% no-repeat; position:relative; }
+.slot.sel { background-image:url(assets/ui/slot_sel.png?v=39); } .slot img { width:62%; margin-top:8%; }
+.slot b { position:absolute; right:.35em; bottom:.25em; color:#fff; font-size:.85em; text-shadow:0 .08em 0 #000; }
+#bagInfo { min-height:2.8em; }
 /* card picker */
 #cardOv { z-index:40; background:#000b; } #msgOv { z-index:45; }
 .cwrap { width:94%; display:flex; flex-direction:column; align-items:center; gap:.6em; }
@@ -138,7 +154,7 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
 </head>
 <body>
 <div id="wrap">
-  <div id="top"><button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 20 20"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button><div id="track"><span class="dl">Day <b id="tDay">1</b></span><div class="nodes" id="nodes"></div></div><button id="speedBtn" aria-label="Fight speed">1x</button><div class="pill hung">Hunger <div class="bar"><i id="hunger"></i></div></div><div class="pill"><img src="assets/items/genericItem_color_159.png"><b id="coins">0</b></div><div class="pill"><img src="assets/items/scrap.png"><b id="junk">0</b></div></div>
+  <div id="top"><button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 20 20"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button><div id="track"><span class="dl">Day <b id="tDay">1</b></span><div class="nodes" id="nodes"></div></div><button id="speedBtn" aria-label="Fight speed">1x</button><div class="pill hung">Hunger <div class="bar"><i id="hunger"></i><span id="hungerT">100/100</span></div></div><div class="pill"><img src="assets/items/genericItem_color_159.png?v=39"><b id="coins">0</b></div><div class="pill"><img src="assets/items/scrap.png?v=39"><b id="junk">0</b></div></div>
 
   <div class="page" id="p-shop"><div class="panel soon">SHOP<br><small>Coming soon: spend coins and scrap here.</small></div></div>
 
@@ -154,6 +170,7 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
     <h2 id="stageName">1. Meadow Road</h2>
     <p id="restNote">Resting... events still find you, just slower.</p>
     <button class="cbtn yellow" id="start">START</button>
+    <button id="bagBtn" aria-label="Backpack"><img src="assets/items/backpack.png?v=39" alt=""><b id="bagN">0</b></button>
     <div id="panel">
       <div id="statbar">
        <div class="row">
@@ -163,9 +180,9 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
         <span class="st"><svg viewBox="0 0 20 20"><path d="M10 1l8 3v5c0 5-3.5 8.5-8 10C5.5 17.5 2 14 2 9V4z" fill="#6aa8ff"/></svg><b id="sDef">1</b></span>
        </div>
        <div class="row">
-        <span class="st hung">Hunger <span class="hbar"><i id="rHunger"></i></span></span>
-        <span class="st"><img src="assets/items/genericItem_color_159.png" alt="">+<b id="rCoins">0</b></span>
-        <span class="st"><img src="assets/items/scrap.png" alt="">+<b id="rJunk">0</b></span>
+        <span class="st hung">Hunger <span class="hbar"><i id="rHunger"></i><span id="rHungerT">100/100</span></span></span>
+        <span class="st"><img src="assets/items/genericItem_color_159.png?v=39" alt="">+<b id="rCoins">0</b></span>
+        <span class="st"><img src="assets/items/scrap.png?v=39" alt="">+<b id="rJunk">0</b></span>
        </div>
       </div>
       <div id="dayhead">Day <span id="day">1</span></div>
@@ -176,11 +193,12 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
     </div>
     <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div class="row"><button class="cbtn green" id="resume">Resume</button></div>
       <button class="cbtn red" id="abandon">Abandon run</button></div></div>
+    <div class="ov" id="bagOv"><div class="box bag"><h3>Backpack</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
     <div class="ov" id="confirmOv"><div class="box"><h3 id="cTitle">Abandon run?</h3><p id="cMsg"></p><div class="row"><button class="cbtn grey" id="cNo">Cancel</button><button class="cbtn red" id="cYes">Yes</button></div></div></div>
   </div>
 
   <div class="page" id="p-skills"><div class="panel soon">SKILLS<br><small>Coming soon: skills you kept from your wins.</small></div></div>
-  <div class="page" id="p-upgrade"><div class="panel soon">UPGRADE<br><small>Coming soon: spend coins to raise ATK, HP and DEF.</small></div></div>
+  <div class="page" id="p-upgrade"><div class="panel" id="upPanel"><div id="upHead"><button id="upPrev" aria-label="Previous hero"><svg viewBox="0 0 20 20"><path d="M13 3L5 10l8 7z"/></svg></button><b id="upName"></b><button id="upNext" aria-label="Next hero"><svg viewBox="0 0 20 20"><path d="M7 3l8 7-8 7z"/></svg></button></div><p class="upnote"><b>Coins: <span id="upCoins">0</span></b><br>Buy levels with coins. Switch bought levels off and on freely with − and +.</p><p class="upnote" id="upLock" style="display:none;color:#a33"><b>Run in progress:</b> you can still buy levels, but − and + are locked until your run ends (defeat, abandon or arc clear). Resting does not unlock them.</p><h4>Core</h4><div id="upCore"></div><h4>Specials</h4><div id="upSpec"></div><h4>Character special</h4><div id="upAb"></div></div></div>
 
   <div class="ov" id="cardOv"><div class="cwrap"><div class="ribbon">Choose a Skill</div><p class="csub" id="cardSub"></p><div id="cardList"></div></div></div>
   <div class="ov" id="dbgOv"><div class="box dbg"><h3>Debug</h3><div class="dgrid" id="dbgBtns"></div><div class="dcards" id="dbgCards"></div><button class="cbtn grey" id="dbgClose">Close</button></div></div>
@@ -193,13 +211,15 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script src="js/data.js"></script>
-<script src="js/cards.js"></script>
-<script src="js/rig.js"></script>
-<script src="js/rigs_heroes.js"></script>
-<script src="js/rigs_creatures.js"></script>
-<script src="js/scene.js"></script>
-<script src="js/app.js"></script>
-<script src="js/adventure.js"></script>
+<script>const VER = '310d1';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=39"></script>
+<script src="js/cards.js?v=39"></script>
+<script src="js/rig.js?v=39"></script>
+<script src="js/rigs_heroes.js?v=39"></script>
+<script src="js/rigs_creatures.js?v=39"></script>
+<script src="js/scene.js?v=39"></script>
+<script src="js/app.js?v=39"></script>
+<script src="js/adventure.js?v=39"></script>
+<script src="js/encounters.js?v=39"></script>
 </body>
 </html>
