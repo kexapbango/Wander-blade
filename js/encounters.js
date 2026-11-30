@@ -228,3 +228,35 @@ async function valkMeet() {
   addCb('valkTeaser', null, 1, 2); const cb = run.cb[run.cb.length - 1]; cb.day = Math.min(cb.day, daysInArc());     // the teaser comes before the boss day ends
   save(); return true;
 }
+
+// ---------- Step 3.10d-2: the Boar King's intro cutscene ----------
+// Called by fight() for the Arc 1 boss. Two versions: with the Valkyrie (you helped her: she bolts in, dust, he recognises her) and without (he does not know you).
+// Camera: the boss starts far off to the right with raiders running about behind him, the camera runs up to a STANDOFF distance, black bars frame it, then it steps in to the fighting distance.
+// A Skip button (#skipBtn, body.cut) jumps straight to the fight; when she has not arrived yet she then runs in the normal way (team[i].here stays false).
+async function bossIntro(e, team) {
+  const val = team.find(a => a.id === 'valkyrie'), STAND = 986;
+  let skipped = false, release; const sp = new Promise(r => release = r), btn = $('skipBtn');
+  btn.onclick = () => { skipped = true; release(); }; document.body.classList.add('cut');
+  const rid = run && run.id, rw = ms => new Promise((res, rej) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rej('abort'); return; } if (!paused) t += 50; if (t >= ms) { clearInterval(iv); res(); } }, 50); });      // real-time wait (NOT scaled by the game speed: speech bubbles last real time); pausing still pauses it
+  const W = async ms => { await Promise.race([rw(ms), sp]); if (skipped) throw 'skip'; };            // a wait that a Skip tap cuts short
+  const P = async p => { await Promise.race([sc(p), sp]); if (skipped) throw 'skip'; };                // same for a Scene promise
+  try {
+    Scene.showEnemy({ fx: e.fx, sc: e.sc, boss: true, npc: true, maxhp: e.maxhp, name: e.name, far: 1750 });
+    Scene.raiders(3, 'goblin'); Scene.bars(true);
+    const ap = Scene.approach(STAND); await W(900); Scene.say(ln('boar', 'boast'), 'enemy', 3); await P(ap); Scene.setWalking(false); await W(1500);      // he is mid-boast, talking to nobody
+    Scene.say(ln('boar', 'notice'), 'enemy', 2.6); await W(2800);                                      // he does not know who you are
+    if (!val) {
+      Scene.say(ln('boar', 'heroReply'), 'hero', 2.2); await W(2500);
+      Scene.say(ln('boar', Math.random() < .4 ? 'mention' : 'generic'), 'enemy', 3.2); await W(3500);   // sometimes he brags about the winged woman, sometimes not
+      Scene.say(ln('boar', 'call'), 'enemy', 2.2); await W(1800);
+    } else {
+      Scene.say(ln('boar', 'heroCut'), 'hero', 1.6); await W(1000);                                      // you start to speak... and are cut off
+      val.here = true; await P(Scene.addAlly(val.slot, { fx: val.def.fx, sc: val.def.sc, off: val.def.off, hp: val.hp, max: val.max, arrive: true, bolt: true })); await W(1100);
+      Scene.say(ln('boar', 'recognize'), 'enemy', 2.8); await W(3000);
+      Scene.say(ln('boar', 'valk'), 'ally' + val.slot, 2.8); await W(3000);
+      Scene.say(ln('boar', 'callTwo'), 'enemy', 2.2); await W(1800);
+    }
+    Scene.raidersLeave(); Scene.bars(false); await W(400); await P(Scene.approach()); Scene.setWalking(false);                    // step in to fighting distance
+  } catch (x) { if (x !== 'skip') throw x; Scene.endIntro(true); }
+  finally { document.body.classList.remove('cut'); btn.onclick = null; Scene.endIntro(false); }
+}

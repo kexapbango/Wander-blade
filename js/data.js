@@ -19,7 +19,7 @@ const STAGES = [
   { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], theme:{}, pool:['goblin','satyr','satyr2','satyr3','orc','golem'],
     boss:{ name:'Boar King', fx:'boar', hp:260, atk:13, def:10, combo:.1, xp:120, coin:60,
       abil:{ heavy:{ every:4, mul:2 }, enrage:{ at:.5, atk:.25 },
-        minions:{ at:[.66,.33], atk:.5, units:[{ key:'goblin', fx:'goblin', sc:.9, hp:.2 }, { key:'ogre', fx:'ogre', sc:1, hp:.3, ally:true }] } } } },     // abil (Step 3.10b/c): heavy = every Nth round a warning, then a first hit x mul; enrage = +atk share under a HP share; minions = one is called at each HP share in `at` (hp/atk = share of the boss's max HP / ATK at that moment, def = share of its DEF; your ally hits them first). Arcs 2/3 get theirs later (data only)
+        minions:{ at:[.66,.33], atk:.5, units:[{ key:'goblin', fx:'goblin', sc:.9, hp:.2 }, { key:'ogre', fx:'ogre', sc:1, hp:.3, ally:true, shout:'Bring out the big one!' }] } } } },     // abil (Step 3.10b/c): heavy = every Nth round a warning, then a first hit x mul; enrage = +atk share under a HP share; minions = one is called at each HP share in `at` (hp/atk = share of the boss's max HP / ATK at that moment, def = share of its DEF; your ally hits them first). Arcs 2/3 get theirs later (data only)
   { name:'Bug Trail',   scenes:8, sky:['#ffc98f','#fff1dd'],
     theme:{ sky:['#ff9f6b','#ffd9a6'], cloud:'#ffe6cc', hills:['#f0bf96','#d9967a'], backTrees:'rgba(150,70,40,.55)', tint:'#ffb47a' }, pool:['goblin','orc','ogre','satyr3'],   // placeholder creatures until arc 2 gets its own
     boss:{ name:'Ogre Chief',      fx:'ogre', sc:1.35, hp:700, atk:20, def:15, combo:.1, xp:200, coin:100 } },
@@ -199,6 +199,16 @@ const LINES = {
   stare:    { say: ['...', '.....', '...?'],
               act: ['It stares at you. You stare back.', 'It looks at you for a long time. Then it looks away.', 'It says nothing. Neither do you.', 'It tilts its head, as if it knows you. Then it turns and leaves.'],
               meet: ['{A} is standing perfectly still, looking right at you.'] },
+  boar:     { boast: ['Burn it all! Leave not one barn standing!', 'Bring me the grain! Bring me the cattle!', 'Hahaha! The whole road is MINE!'],
+              notice: ['Hm? A little traveler, all alone.', 'And who are you supposed to be?', 'Another fool on my road?'],
+              heroReply: ['Step aside.', 'Your raids end here.', 'I am not afraid of you.'],
+              mention: ['The last one who came hunting me is still lying in the dirt, I think.', 'A winged girl tried to stop me. I left her bleeding on the road.', 'Come to avenge the winged one? She is not getting up.'],
+              generic: ['Nobody has stopped me yet. Why would you?', 'Run home, little one. I will not say it twice.', 'You are not the first to try. You will not be the last.'],
+              call: ['Let us see how long you last!', 'Come, then! I am hungry!'],
+              heroCut: ['Boar King, your raids end—', 'I came to stop—'],
+              recognize: ['YOU?! You should be dead!', 'The winged girl?! I left you bleeding on that road!', 'Impossible... you were finished!'],
+              valk: ['You left me alive. That was your mistake.', 'A stranger gave me what I needed. Now you bleed.', 'Stand with me, traveler. We end this together.'],
+              callTwo: ['Fine! Then you can die TOGETHER!', 'Hah! Two for the price of one!'] },
   valk:     { meet: ['A woman in winged armor lies by the road, one hand pressed to her side.'],
               say: ['...Don\'t come closer. Please...', 'Raiders... they were waiting for me...', 'Ngh... not like this...'],
               ask: ['I came to hunt the Boar King. His raiders were waiting on the road, and now I cannot stand.', 'The Boar King\'s raiders ambushed me. I could not get up again. I do not know what to ask of you.'],

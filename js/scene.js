@@ -41,7 +41,7 @@ const Scene = (() => {
   const drawF = (id, an, t, loop, x, feet, flip, sc, flash, ov) => Rig.draw(ctx, id, an, t, loop, x, feet, flip, k * sc, flash, ov);   // feet at (x, feet)
   // idle with a blink every 4th cycle (rigs that have one); `seed` keeps several fighters from blinking in sync
   const idlePick = (id, t, seed) => { if (!id || !Rig.has(id, 'blink')) return ['idle', t, true]; const L = adur(id, 'idle'), c = Math.floor((t + seed) / L);
-    return c % 4 === 3 ? ['blink', t + seed - c * L, false] : ['idle', t, true]; };
+    return c % 4 === 3 ? ['blink', t + seed - c * L, false] : ['idle', t + seed, true]; };       // idle and blink are the same length: both use the SAME phase (t + seed), so the loop joins without a pop
   // camp: the hero sits by a fire and now and then holds his hands out to it. Poses are bone overrides (see rig.js) per body type; tune the numbers here.
   const camp = { on: false, sit: 0, fire: 0, t: 0, wx: null }, CAMP_FIRE_X = 250;
   const CAMP_POSES = { ranger: {
@@ -62,7 +62,8 @@ const Scene = (() => {
   // minions (Step 3.10c): enemy-side helpers that stand next to the boss. Slot 0 stands behind it, slot 1 in front. off = units from the boss (+ right / - left); ids are 'min0' / 'min1'.
   let minions = {}; const minionOf = who => { const m = /^min(\d)$/.exec(who); return m ? minions[+m[1]] : null; };
   const fighter = who => who === 'hero' ? hero : who === 'enemy' ? enemy : minionOf(who) || allyOf(who);
-  let enemy = null, shake = 0, freeze = 0, appr = null; const floats = [], projs = [], bubbles = [], pending = new Set();
+  // gone = talking creatures left planted on the road when you walked on: they scroll out of the screen instead of vanishing
+  let enemy = null, shake = 0, freeze = 0, appr = null, apprStop = null, bars = 0, barsT = 0, flashA = 0, raiders = [], gone = []; const puffs = []; const floats = [], projs = [], bubbles = [], pending = new Set();
   const heroHp = { hp: 0, max: 1, show: false };
   const eTop = e => Rig.top(e.fx) * e.sc;                                                    // height of the fighter above its feet (units)
   const hTop = () => heroDef.legacy ? 250 : Rig.top(heroDef.spr);
@@ -233,10 +234,11 @@ const Scene = (() => {
   };
     if (!camp.on) drawFire(hbx);                                                        // left behind: the hero walks in front of it
     for (const a of Object.values(allies)) {                                           // allies stand behind the hero
-      const ax = allyX(a, hbx), mir = RIGS[a.fx] && RIGS[a.fx].mir; ctx.globalAlpha = 1;
+      if (a.bolt && a.arrive) continue;                                                                 // streaking in: only the streak is drawn (overlay)
+      const ax = allyX(a, hbx), mir = RIGS[a.fx] && RIGS[a.fx].mir; ctx.globalAlpha = a.fade != null ? a.fade : 1;
       ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ax - (a.x - a.kb) * k, feet, 60 * a.sc * k, 12 * k, 0, 0, 7); ctx.fill();
       drawF(a.fx, a.anim, a.animT, a.loop, ax, feet, mir ? !a.flip : a.flip, a.sc, a.flash > 0 ? a.flash / .15 * .6 : 0, null);
-      if (a.showHp && !a.leave) hpBar(hbx - a.off * k + a.lead * k, feet, a.hpNow, a.hpMax, '#6bb7ff', '', false, 125);
+      ctx.globalAlpha = 1; if (a.showHp && !a.leave) hpBar(hbx - a.off * k + a.lead * k, feet, a.hpNow, a.hpMax, '#6bb7ff', '', false, 125);
     }
     ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(hbx + hero.x * k, feet, 70 * k, 14 * k, 0, 0, 7); ctx.fill();
     if (heroDef.legacy) {
@@ -246,7 +248,13 @@ const Scene = (() => {
       ctx.drawImage(fr, -cs / 2, -cs * .97 + bob - hero.y * k, cs, cs); ctx.restore();
     } else drawF(heroDef.spr, hero.anim, hero.animT, hero.loop, hx, feet - hero.y * k, hero.flip, 1, 0, campOv());
     if (camp.on) drawFire(hbx);                                                         // camping: fire in front of the sitting hero
+    for (const g of gone) { const gx = (g.wx - camX) * k; if (gx < -400 * k || gx > W + 500 * k) continue;
+      ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(gx, feet, 72 * g.sc * k, 14 * k, 0, 0, 7); ctx.fill(); drawF(g.fx, g.anim, g.animT, g.loop, gx, feet, g.flip, g.sc, 0, null); }
     let ebx = 0;
+    if (enemy && raiders.length) { const bx = (enemy.wx - camX) * k;                                   // raiders (Step 3.10d-2): small goblins running about behind the boss
+      for (const r of raiders) { const rx = bx + r.off * k, mir = RIGS[r.fx] && RIGS[r.fx].mir; if (rx < -200 * k || rx > W + 200 * k) continue;
+        ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.beginPath(); ctx.ellipse(rx, feet - r.y * k, 40 * r.sc * k, 8 * k, 0, 0, 7); ctx.fill();
+        drawF(r.fx, r.anim, animT * 1.4 + r.seed, true, rx, feet - r.y * k, r.flip, r.sc, 0, null); } }
     if (enemy) {
       const e = enemy; ebx = (e.wx - camX) * k; const ex = ebx + (e.x + e.kb) * k;
       if (ebx > -400 * k && ebx < W + 500 * k) {
@@ -260,7 +268,7 @@ const Scene = (() => {
     if (enemy) for (const m of Object.values(minions)) {                                  // minions stand next to the boss
       const mx = ebx + (m.off + m.x + m.kb) * k, mir = RIGS[m.fx] && RIGS[m.fx].mir; ctx.globalAlpha = m.alpha;
       ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + (m.off + m.x) * k, feet, 56 * m.sc * k, 11 * k, 0, 0, 7); ctx.fill();
-      drawF(m.fx, m.anim, m.animT, m.loop, mx, feet, mir ? !m.flip : m.flip, m.sc, m.flash > 0 ? m.flash / .15 * .6 : 0, null);
+      drawF(m.fx, m.anim, m.animT, m.loop, mx, feet, m.flip, m.sc, m.flash > 0 ? m.flash / .15 * .6 : 0, null);
       if (m.alpha > .5 && !m.dying) hpBar(ebx + m.off * k, feet, m.hpNow, m.hpMax, '#ff8a5a', '', false, 110);
       ctx.globalAlpha = 1;
     }
@@ -276,6 +284,20 @@ const Scene = (() => {
     }
     ctx.globalAlpha = 1;
     for (const b of bubbles) { if (b.who === 'enemy' && !enemy || b.who.startsWith('ally') && !allyOf(b.who) || b.who.startsWith('min') && !minionOf(b.who)) continue; const [bx, bt] = at(b.who); bubble(b, bx, feet - bt * k - 14 * k); }
+    overlay(hbx, feet);
+  }
+  // cutscene effects (Step 3.10d-2): the bolt streak, dust puffs, a white flash and the black bars
+  function overlay(hbx, feet) {
+    for (const a of Object.values(allies)) if (a.bolt && a.arrive) {                       // the streak: a bright line racing in at her feet height
+      const ax = allyX(a, hbx), y = feet - 70 * k, x0 = Math.max(-20, ax - 900 * k), g = ctx.createLinearGradient(x0, 0, ax, 0);
+      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.95)'); ctx.fillStyle = g;
+      for (const [dy, th] of [[0, 16], [-26, 5], [24, 5], [-44, 3], [42, 3]]) ctx.fillRect(x0, y + dy * k - th * k / 2, ax - x0, th * k);
+    }
+    for (const p of puffs) { const a = allies[p.slot]; if (!a) continue; const u = p.t / .8, x = allyX(a, hbx) + (p.dx + p.vx * p.t) * k, y = feet - (p.dy + 50 * u) * k;
+      ctx.globalAlpha = Math.max(0, .75 * (1 - u)); ctx.fillStyle = '#e6d8bd'; ctx.beginPath(); ctx.arc(x, y, p.r * (1 + 1.4 * u) * k, 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1;
+    if (flashA > .01) { ctx.fillStyle = `rgba(255,255,255,${flashA})`; ctx.fillRect(0, 0, W, H); }
+    if (bars > .01) { ctx.fillStyle = '#000'; const bh = H * .1 * bars; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh); }
   }
   // speech bubble above a head: text wrapped to ~330 units, tail pointing down at (x, y)
   function bubble(b, x, y) {
@@ -310,13 +332,19 @@ const Scene = (() => {
         const fz = freeze > 0; if (fz) freeze -= dt;
         const fdt = fz ? 0 : dt * fxSpeed;
         if (appr && enemy) {                    // run up to the planted enemy and stop at fighting distance
-          const rem = enemy.wx - camX - ENEMY_X * VIEW, want = rem > 0 ? Math.min(RUN, Math.max(50, Math.sqrt(2 * ACC * rem))) : 0;
+          const rem = enemy.wx - camX - (apprStop != null ? apprStop : ENEMY_X * VIEW), want = rem > 0 ? Math.min(RUN, Math.max(50, Math.sqrt(2 * ACC * rem))) : 0;
           vel = want > vel ? Math.min(want, vel + 900 * fdt) : want; const step = vel * fdt;
-          if (step >= rem) { camX += Math.max(0, rem); vel = 0; const r = appr; appr = null; r(); } else camX += step;
+          if (step >= rem) { camX += Math.max(0, rem); vel = 0; const r = appr; appr = null; apprStop = null; r(); } else camX += step;
         } else vel += ((walking ? SPEED : 0) - vel) * Math.min(1, dt * 4), camX += vel * dt;
         animT += dt; camp.t += dt; camp.sit += ((camp.on ? 1 : 0) - camp.sit) * Math.min(1, dt * 4); camp.fire += ((camp.on ? 1 : 0) - camp.fire) * Math.min(1, dt * 2.5);
         for (const b of bubbles) b.t += dt; while (bubbles.length && bubbles[0].t > bubbles[0].dur) bubbles.shift();
         shake = Math.max(0, shake - fdt);
+        bars += (barsT - bars) * Math.min(1, dt * 5); flashA = Math.max(0, flashA - dt * 2.2);
+        for (const p of puffs) p.t += dt; for (let i = puffs.length - 1; i >= 0; i--) if (puffs[i].t > .8) puffs.splice(i, 1);
+        for (let i = raiders.length - 1; i >= 0; i--) { const r = raiders[i];
+          if (r.leave) { r.dir = 1; r.off += 460 * fdt; if (r.off > 1100) { raiders.splice(i, 1); continue; } }
+          else { r.off += r.dir * r.sp * fdt; if (r.off > r.hi) r.dir = -1; else if (r.off < r.lo) r.dir = 1; }
+          r.flip = r.dir > 0; r.anim = Rig.has(r.fx, 'run') ? 'run' : 'walk'; }
         // hero
         const h = hero; h.hurtT = Math.max(0, h.hurtT - fdt); h.dodgeT = Math.max(0, h.dodgeT - fdt); h.kb *= Math.exp(-fdt * 14);
         if (h.dead) { h.deadT += fdt; h.anim = 'die'; h.animT = h.deadT; h.loop = false; }
@@ -329,10 +357,11 @@ const Scene = (() => {
           else { [h.anim, h.animT, h.loop] = idlePick(heroDef.legacy ? null : heroDef.spr, animT, 0); } }
         if (h.dodgeT <= 0 && !h.act) h.y = 0;
         // allies
-        for (const a of Object.values(allies)) { a.hurtT = Math.max(0, a.hurtT - fdt); a.flash = Math.max(0, a.flash - fdt); a.kb *= Math.exp(-fdt * 14);
+        for (const a of Object.values(allies)) { a.hurtT = Math.max(0, a.hurtT - fdt); a.flash = Math.max(0, a.flash - fdt); a.kb *= Math.exp(-fdt * 14); if (a.fade != null) { a.fade = Math.min(1, a.fade + fdt * 4); if (a.fade >= 1) a.fade = null; }
           if (a.leave) { a.lead -= 520 * fdt; a.x = 0; a.flip = true; a.anim = 'run'; a.animT = animT; a.loop = true; if (a.lead < -(a.off + 600)) { delete allies[a.slot]; a.leave(); } }
           else if (a.down) { a.downT += fdt; a.anim = 'die'; a.animT = a.downT; a.loop = false; a.x = 0; }
-          else if (a.arrive) { a.lead = Math.min(0, a.lead + 520 * fdt); a.x = 0; a.flip = false; a.anim = 'run'; a.animT = animT; a.loop = true; if (a.lead >= 0) { const r = a.arrive; a.arrive = null; r(); } }
+          else if (a.arrive) { a.lead = Math.min(0, a.lead + (a.bolt ? 2800 : 520) * fdt); a.x = 0; a.flip = false; a.anim = 'run'; a.animT = animT; a.loop = true;
+            if (a.lead >= 0) { if (a.bolt) { a.fade = 0; shake = .5; freeze = .12; flashA = .9; for (let i = 0; i < 14; i++) puffs.push({ slot: a.slot, t: 0, dx: (Math.random() - .5) * 150, dy: Math.random() * 40, r: 24 + Math.random() * 34, vx: (Math.random() - .5) * 120 }); } const r = a.arrive; a.arrive = null; r(); } }
           else if (a.act) stepAct(a, fdt);
           else { a.x = 0; a.flip = false;
             if (a.hurtT > 0) { a.anim = 'hurt'; a.animT = a.hurtD - a.hurtT; a.loop = false; }
@@ -347,7 +376,7 @@ const Scene = (() => {
         // enemy
         if (enemy) { const e = enemy; e.hurtT = Math.max(0, e.hurtT - fdt); e.flash = Math.max(0, e.flash - fdt); e.kb *= Math.exp(-fdt * 14);
           if (e.dying) { e.deadT += fdt; e.act = null; e.anim = 'die'; e.animT = e.deadT; e.loop = false; const hold = adur(e.fx, 'die') + .35;
-            if (e.deadT > hold) e.alpha = Math.max(0, 1 - (e.deadT - hold) / .5); if (!e.alpha) { enemy = null; minions = {}; } }
+            if (e.deadT > hold) e.alpha = Math.max(0, 1 - (e.deadT - hold) / .5); if (!e.alpha) { enemy = null; minions = {}; raiders = []; } }
           else if (e.act) stepAct(e, fdt);
           else if (e.go) { const g = e.go; e.wx += g.dir * 150 * fdt; e.x = 0; e.flip = g.dir > 0; e.anim = Rig.has(e.fx, 'walk') ? 'walk' : 'idle'; e.animT = animT * 1.5; e.loop = true;   // walks in / out (visitors)
             if (g.fast) { e.wx += g.dir * 190 * fdt; if (Rig.has(e.fx, 'run')) e.anim = 'run'; }      // walkOut(true): runs away
@@ -359,6 +388,7 @@ const Scene = (() => {
             if (m.t >= m.len) { e.emote = null; e.ov = null; m.res(); } }
           else { e.x = 0; e.flip = false; if (e.hurtT > 0) { e.anim = 'hurt'; e.animT = e.hurtD - e.hurtT; e.loop = false; } else if (e.lie) { e.anim = 'die'; e.animT = adur(e.fx, 'die') + 1; e.loop = false; } else { [e.anim, e.animT, e.loop] = idlePick(e.fx, animT, e.seed); } }      // lie = lying on the ground (the last frame of the Dying animation, held)
           if (e.npc && !e.go && e.wx - camX < -700) enemy = null; }
+        for (let i = gone.length - 1; i >= 0; i--) { const g = gone[i]; g.x = 0; g.flip = false; if (g.lie) { g.anim = 'die'; g.animT = adur(g.fx, 'die') + 1; g.loop = false; } else [g.anim, g.animT, g.loop] = idlePick(g.fx, animT, g.seed); if (g.wx - camX < -700) gone.splice(i, 1); }
         for (const p of projs) p.t += fdt; for (let i = projs.length - 1; i >= 0; i--) if (projs[i].t >= projs[i].dur) { const p = projs.splice(i, 1)[0]; p.onHit(); }
         for (const f of floats) f.t += fdt; while (floats.length && floats[0].t > 1.1) floats.shift();
       }
@@ -380,9 +410,10 @@ const Scene = (() => {
     preview(canvas) { prevCv = canvas; },
     // e = { fx (rig id), sc, boss, elite, maxhp, name, npc (no HP bar: a creature you talk to) }: planted far to the right in the world; approach() then runs the hero up to it
     showEnemy(e) { const sc = (e.sc || 1) * (e.elite ? 1.18 : 1);
-      enemy = Object.assign(mkF(), { fx: e.fx, npc: !!e.npc, lie: !!e.lie, seed: Math.random() * 6, ov: null, boss: !!e.boss, elite: !!e.elite, name: e.name || '', sc, wx: camX + 1300, hpNow: e.maxhp || 1, hpMax: e.maxhp || 1,
+      if (enemy && enemy.npc && !enemy.dying && !enemy.go && enemy.alpha > .5) gone.push(enemy);           // the previous creature stays where it stands until it scrolls off
+      enemy = Object.assign(mkF(), { fx: e.fx, npc: !!e.npc, lie: !!e.lie, seed: Math.random() * 6, ov: null, boss: !!e.boss, elite: !!e.elite, name: e.name || '', sc, wx: camX + (e.far || 1300), hpNow: e.maxhp || 1, hpMax: e.maxhp || 1,
         alpha: 1, flash: 0, dying: false, deadT: 0 }); },
-    approach() { return mkPromise(res => { if (!enemy) return res(); appr = res; }); },
+    approach(stop) { return mkPromise(res => { if (!enemy) return res(); appr = res; apprStop = stop != null ? stop : null; }); },     // stop = screen units from the left to stop at (a standoff); default = fighting distance
     attack,                                         // resolves when the hit lands (dash+strike or projectile)
     enemyHp(hp, max) { if (enemy) { enemy.hpNow = hp; if (max) enemy.hpMax = max; } },
     heroHp(hp, max, show) { heroHp.hp = hp; heroHp.max = max; heroHp.show = show; },
@@ -392,6 +423,7 @@ const Scene = (() => {
     setCamp(on) { if (on && !camp.on) camp.wx = camX + HERO_X * VIEW + CAMP_FIRE_X; camp.on = on; },                                                   // hero sits by a campfire
     walkIn(stand) { return mkPromise(res => { if (!enemy) return res(); enemy.wx = camX + 1350; enemy.go = { dir: -1, to: stand, res }; }); },   // the enemy/visitor walks in to screen unit `stand`
     walkOut(fast) { return mkPromise(res => { if (!enemy) return res(); enemy.lie = false; enemy.go = { dir: 1, to: 1500, res, fast: !!fast }; }); },     // fast = runs off (Step 3.10d)
+    dismissNpc() { const e = enemy; if (e && e.npc && !e.go && !e.dying) { e.lie = false; e.go = { dir: 1, to: 1500, res: () => { if (enemy === e) enemy = null; }, fast: false }; } },     // a talking creature walks off (resting / hunger)
     rise() { if (enemy) enemy.lie = false; },                                                                                              // gets up from the ground (Step 3.10d)
     turnHostile(maxhp) { if (enemy) { enemy.npc = false; enemy.hpNow = enemy.hpMax = maxhp; } },     // a friendly-looking creature turns out to be an enemy
     greet(secs) { return mkPromise(res => { if (!enemy) return res(); enemy.emote = { t: 0, len: secs || 1.2, res }; }); },
@@ -402,11 +434,19 @@ const Scene = (() => {
     minionHp(slot, hp, max) { const m = minions[slot]; if (m) { m.hpNow = hp; if (max) m.hpMax = max; } },
     killMinion(slot) { const m = minions[slot]; if (m && !m.dying) { m.dying = true; m.deadT = 0; } },
     removeMinions() { minions = {}; },
-    clearEnemy() { enemy = null; minions = {}; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
+    // ---- boss intro cutscene (Step 3.10d-2) ----
+    bars(on) { barsT = on ? 1 : 0; },                                                                  // black bars top and bottom
+    raiders(n, fx) { raiders = []; for (let i = 0; i < n; i++) raiders.push({ fx, sc: .62, off: -150 + i * 120, y: 26 + (i % 3) * 14, lo: -330, hi: 240, sp: 150 + Math.random() * 90, dir: i % 2 ? 1 : -1, seed: Math.random() * 6, flip: false, anim: 'run', leave: false }); },   // small helpers running about behind the boss
+    raidersLeave() { for (const r of raiders) r.leave = true; },
+    endIntro(snap) { barsT = 0; if (!snap) return;                                                      // Skip: jump to the fighting position
+      flashA = 0; puffs.length = 0; bubbles.length = 0; shake = 0; freeze = 0; raiders = [];
+      for (const a of Object.values(allies)) if (a.arrive) { a.lead = 0; a.fade = null; const r = a.arrive; a.arrive = null; r(); }
+      if (enemy) { camX = enemy.wx - ENEMY_X * VIEW; vel = 0; apprStop = null; if (appr) { const r = appr; appr = null; r(); } } },
+    clearEnemy() { enemy = null; gone = []; minions = {}; raiders = []; puffs.length = 0; bars = barsT = 0; flashA = 0; apprStop = null; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
     // ---- allies (Step 3.10a). d = { fx, sc, off, hp, max, arrive }: arrive = run in from the left (resolves when in place), else just appears
-    addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { slot, fx: d.fx, sc: d.sc || 1, off: d.off || 160, seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
+    addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { bolt: !!d.bolt, fade: null, slot, fx: d.fx, sc: d.sc || 1, off: d.off || 160, seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
         showHp: true, hpNow: d.hp, hpMax: d.max });
-      return mkPromise(res => { if (d.arrive) { a.lead = -700; a.arrive = res; } else res(); }); },
+      return mkPromise(res => { if (d.arrive) { a.lead = d.bolt ? -1700 : -700; a.arrive = res; } else res(); }); },
     allyHp(slot, hp, max) { const a = allies[slot]; if (a) { a.hpNow = hp; if (max) a.hpMax = max; } },
     allyDown(slot) { const a = allies[slot]; if (a) { a.act = null; a.down = true; a.downT = 0; a.x = 0; } },
     allyUp(slot) { const a = allies[slot]; if (a) { a.down = false; a.hurtT = 0; } },
@@ -417,7 +457,7 @@ const Scene = (() => {
     hurt(who, big) { const f = fighter(who); if (!f) return;
       const id = who === 'hero' ? (heroDef.legacy ? null : heroDef.spr) : f.fx; f.hurtD = id && Rig.has(id, 'hurt') ? adur(id, 'hurt') : .3; f.hurtT = f.hurtD; f.kb = big ? 48 : 26; if (who !== 'hero') f.flash = .15; if (big) shake = .2; },
     float(text, color, who, big) { floats.push({ text, color, who, big, t: 0, dx: (Math.random() - .5) * 60, dy: -floats.filter(f => f.t < .3 && f.who === who).length * 36 }); },
-    _camp: CAMP_POSES, _camp_t: camp, _allies: allies, _minions: () => minions, _enemy: () => enemy,                // testing/tuning helpers
+    _camp: CAMP_POSES, _camp_t: camp, _allies: allies, _minions: () => minions, _enemy: () => enemy, _allies: () => allies, _gone: () => gone,                // testing/tuning helpers
     _skip(units) { camX += units; },                // testing helper: jump along the street
     resize,
   };

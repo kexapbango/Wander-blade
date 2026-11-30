@@ -60,6 +60,12 @@ function heroBase(h = hero()) {                 // base stats + Upgrade tab (cor
   if (h.ab) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5
   return p;
 }
+// every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
+function statSheet(b) {
+  const pc = x => Math.round(x * 1000) / 10 + '%', rows = [['HP', b.maxhp], ['ATK', Math.round(b.atk * 10) / 10], ['DEF', r1(b.def)], ['MDEF', r1(b.mdef)], ['Crit', pc(b.crit)], ['Crit dmg', pc(b.critDmg)],
+    ['Pierce', pc(b.pen)], ['Dodge', pc(b.dodge)], ['Block', pc(b.block)], ['Combo', pc(b.combo)], ['Opening', pc(b.opening)], ['Last Stand', pc(b.lastStand)], ['2nd Wind', pc(b.swChance)]];
+  return rows.map(([n, v]) => `<span class="${v === 0 || v === '0%' ? 'z' : ''}">${n}<b>${v}</b></span>`).join('');
+}
 let resetting = false;
 function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
@@ -105,7 +111,7 @@ function showStats() {
   if (S.hp == null) S.hp = p.maxhp; S.hp = Math.min(S.hp, p.maxhp);          // HP carries over between runs (capped at the current max)
   const hp = Math.max(0, Math.ceil(S.hp));
   $('sLv').textContent = r ? r.lv : 1; $('sXp').style.width = r ? (100 * r.xp / xpNeed(r.lv)) + '%' : '0%';
-  $('sAtk').textContent = Math.round(p.atk * (r && S.hp < p.maxhp * .5 ? 1 + p.berserk : 1)); $('sDef').textContent = Math.round(p.def) === Math.round(p.mdef) ? Math.round(p.def) : Math.round(p.def) + '/' + Math.round(p.mdef);
+  $('sAtk').textContent = Math.round(p.atk * (r && S.hp < p.maxhp * .5 ? 1 + p.berserk : 1)); $('sDef').textContent = Math.round(p.def); $('sMdef').textContent = Math.round(p.mdef);
   $('sHp').textContent = hp + '/' + p.maxhp; $('sHpBar').style.width = (100 * hp / p.maxhp) + '%';
   const hu = Math.max(0, Math.min(100, S.hunger)), hut = Math.floor(hu) + '/100';
   $('rHungerT').textContent = hut; $('hungerT').textContent = hut;
@@ -113,7 +119,7 @@ function showStats() {
   $('rHunger').style.width = hu + '%'; $('rHunger').classList.toggle('empty', hu <= 0);
   $('rCoins').textContent = r ? r.coins : 0; $('rJunk').textContent = r ? r.junk : 0;
   $('hunger').style.width = hu + '%'; $('coins').textContent = S.coins; $('junk').textContent = S.junk;
-  { const b = heroBase(); $('stats').innerHTML = `<span>HP ${b.maxhp}</span><span>ATK ${b.atk}</span><span>DEF ${r1(b.def)}</span><span>MDEF ${r1(b.mdef)}</span>`; }
+  $('stats').innerHTML = statSheet(heroBase());
 }
 function log(text, cls) {
   const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls;
@@ -267,9 +273,10 @@ async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a 
 }
 async function fight(e, planted, allyIds) {   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
   const ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).filter((id, i, l) => ALLIES[id] && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
-  if (!ids.length) return fightCore(e, planted, []);
   const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; });
-  team.forEach(a => { Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
+  if (e.boss && !planted && S.arc === 0 && !window.NO_INTRO) { await bossIntro(e, team); planted = true; }       // Step 3.10d-2: the Boar King's intro cutscene (js/encounters.js); Skip is on screen
+  if (!team.length) return fightCore(e, planted, []);
+  team.forEach(a => { if (!a.here) Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
   let ok = false;
   try { ok = await fightCore(e, planted, team); return ok; }
   finally {
@@ -298,6 +305,7 @@ async function fightCore(e, planted, team) {        // planted = the creature is
     if (mn && e.minUsed < mu.length && e.hp < e.maxhp * mn.at[e.minUsed]) {
       const un = mu[e.minUsed], slot = e.minUsed++ % 2, mhp = Math.max(1, Math.round(e.base.maxhp * un.hp)), nm = (ENEMIES[un.key] || {}).name || 'minion';
       const m = { id: 'min' + slot, slot, name: nm, off: MIN_OFF[slot], hp: mhp, maxhp: mhp, atk: e.base.atk * mn.atk, def: 0, mdef: 0, dtype: 'phys', mul: 1 }; mins.push(m);       // minions: no DEF, no combo, ATK = share of the boss's BASE ATK
+      if (un.shout) Scene.say(un.shout, 'enemy', 2);
       Scene.addMinion(slot, { fx: un.fx, sc: un.sc, off: m.off, hp: mhp, max: mhp }); Scene.float('Backup!', '#ffb27f', 'enemy', true); log(`${e.name} calls a ${nm}!`, 'warn'); GSFX('magic'); await wait(650);
     }
     // boss abilities (data on the boss entry, e.abil): Enrage under a HP share, Heavy blow every Nth round (a warning first, then a multiplied first hit)
@@ -401,7 +409,7 @@ async function event(type) {
 }
 async function resolve(n) {
   if (n.real === 'fight' || n.real === 'elite') return fight(makeEnemy(pick(stage(S.arc).pool), n.real));
-  if (n.real === 'boss') return fight(makeBoss());
+  if (n.real === 'boss') return fight(makeBoss(), false, run.flags && run.flags.valk === 'helped' ? ['valkyrie'] : []);
   if (n.real === 'npc') return npcMeet();
   if (n.real === 'valk') return npcMeet('valk');
   if (n.real === 'place') return place();
@@ -519,11 +527,11 @@ async function nextStep() {
     run.node++;
     if (run.node >= T.NODES_PER_DAY) { run.day++; run.node = 0; planDay(); log('Day ' + run.day + ' begins.', 'muted'); }
     drawTrack(); Scene.setWalking(true); save();
-    if (S.hunger <= 0 && !run.starveOk) { log('Too hungry to go on. You stop to rest.', 'warn'); setBusy(false); rest(); }
+    if (S.hunger <= 0 && !run.starveOk) { log('Too hungry to go on. You stop to rest.', 'warn'); setBusy(false); rest(); }       // rest() sends a creature you just talked to on its way
   } catch (e) { if (e !== 'abort') throw e; }
   finally { setBusy(false); if (mode === 'run') Scene.setWalking(true); }
 }
-function rest() { if (mode !== 'run' || busy) return; log('You stop to rest.', 'muted'); run.starveOk = false; setMode('rest'); save(); SFX('close_001'); }
+function rest() { if (mode !== 'run' || busy) return; Scene.dismissNpc(); log('You stop to rest.', 'muted'); run.starveOk = false; setMode('rest'); save(); SFX('close_001'); }
 async function lose() {
   const d = run.day, lv = run.lv; GSFX('hurt'); Scene.heroDie(); log('You fell...', 'warn');
   run = S.run = null; S.hp = stats().maxhp;                 // for now a defeat brings HP back to full
@@ -672,7 +680,7 @@ function abRow(h) {
 function renderUp() {
   const h = upHero || hero(); upHero = h;
   $('upName').textContent = h.name + (h.id === hero().id ? ' (selected)' : ''); $('upCoins').textContent = S.coins;
-  $('upLock').style.display = upLocked() ? '' : 'none';
+  $('upLock').style.display = upLocked() ? '' : 'none'; $('upStats').innerHTML = statSheet(heroBase(h));
   $('upCore').innerHTML = Object.keys(UP_CORE).map(k => upRow(h, k, 'core', UP_CORE[k])).join('');
   $('upSpec').innerHTML = (h.sp || []).length ? h.sp.map(k => upRow(h, k, 'special', UP_SPECIAL[k])).join('') : '<p class="upnote">This hero has no specials.</p>';
   $('upAb').innerHTML = h.ab ? abRow(h) : '<p class="upnote">This hero has no ability.</p>';
