@@ -26,7 +26,12 @@ with sync_playwright() as p:
     pg.screenshot(path='/tmp/fix_minion.png')
     # HUD + sheets
     ev(pg, "showStats()"); check('two defense numbers in the HUD', ev(pg, "document.getElementById('sDef').textContent!=='' && document.getElementById('sMdef').textContent!==''"))
-    check('stat sheet lists every stat', ev(pg, "document.querySelectorAll('#stats span').length")==13)
+    check('stat sheet: 8 core stats + the Archer\'s own special (Opening)', ev(pg, "document.querySelectorAll('#stats span').length")==9 and 'Wind' not in ev(pg, "document.getElementById('stats').textContent"))
     ev(pg, "document.querySelector('[data-p=\"upgrade\"]').click()"); pg.wait_for_timeout(300)
-    check('upgrade tab has the stat sheet', ev(pg, "document.querySelectorAll('#upStats span').length")==13)
+    check('upgrade tab: Warden shows Block / Last Stand / 2nd Wind, Archer does not', ev(pg, "(()=>{ const n=h=>{ upHero=h; renderUp(); return document.getElementById('upStats').textContent; }; return n(HEROES[2]).includes('2nd Wind') && !n(HEROES[0]).includes('2nd Wind'); })()"))
+    # Iron Resolve revamp: a hit taken = hybrid DEF; DEF above 8 = +10% ATK per point, capped at the old full-stack bonus
+    ev(pg, "S.hero='ranger3'; S.up.ranger3={ab:{b:5,u:5}}")
+    ir = ev(pg, "(()=>{ const p=stats(); return [p.resolve.cap, resolveAtk(p,{resolve:0}), resolveAtk(p,{resolve:7}), (()=>{ const q=Object.assign({},p,{def:60,mdef:60}); return resolveAtk(q,{resolve:0}); })()]; })()")
+    check('Iron Resolve rank 5: cap 70%, none at base DEF, ~old full-stack bonus after 7 hits, insane DEF = exactly the cap', abs(ir[0]-.7)<1e-9 and ir[1]==0 and .6 < ir[2] <= .7 and abs(ir[3]-.7)<1e-9, str(ir))
+    ev(pg, "S.up.ranger3={}; S.hero='ranger1'")
     print('ERRORS', errs); check('no page errors', not errs); b.close(); print('ALL PASS' if ok else 'SOME FAILED')

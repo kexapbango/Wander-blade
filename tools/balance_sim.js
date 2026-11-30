@@ -12,7 +12,7 @@ const XP_MUL = 1.5, xpNeed = lv => 15 + lv * 10;
 function build(h, lv) {            // lv = {core, spec, ab}  (levels switched on)
   const p = Object.assign({}, HERO_BASE, h.base);
   for (const k in UP_CORE) { const c = UP_CORE[k], n = Math.min(lv.core, c.max);
-    if (c.flat) { p.def += c.flat * n; p.mdef += c.flat * n; } else p[c.stat] *= 1 + c.per * n; }
+    if (c.hybrid) { p.def *= 1 + c.per * n; p.mdef *= 1 + c.per * n; } else p[c.stat] *= 1 + c.per * n; }
   if (h.atkDef) { const a = Math.min(lv.core, UP_CORE.atk.max); p.def += h.atkDef * a; p.mdef += h.atkDef * a; }   // Blade Warden
   for (const k of h.sp || []) UP_SPECIAL[k].f(p, Math.min(lv.spec, UP_SPECIAL[k].max));
   if (h.ab && lv.ab) UP_ABILITY[h.ab].f(p, lv.ab);   // ab 0 = no ability (for the ability-value test)
@@ -33,7 +33,7 @@ function fight(p, s, e, ally) {          // ally = an ALLIES id (Step 3.10a team
   const al = ally ? (d => { const en = d.of === 'enemy'; return { d, hp: Math.round((en ? b.maxhp : p.maxhp) * d.hp), atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; })(ALLIES[ally]) : null;
   const hit = free => { CNT.hero++;
     let atk = p.atk, charged = false;
-    if (st.resolve && p.resolve) atk *= 1 + st.resolve * p.resolve.pct;
+    if (p.resolve) atk *= 1 + Math.min(p.resolve.cap, p.resolve.k * Math.max(0, Math.max(p.def, p.mdef) + st.resolve * p.resolve.def - p.resolve.from));
     if (free) atk *= free.mul; else { st.attacks++;
       if (p.opening && st.attacks === 1) atk *= 1 + p.opening;
       if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; atk *= 1 + p.eagle.mul; } }
@@ -46,7 +46,7 @@ function fight(p, s, e, ally) {          // ally = an ALLIES id (Step 3.10a team
     if (al && !al.down) { let r = Math.random() * (p.threat + al.d.threat);
       if ((r -= p.threat) >= 0 && !(p.guard && Math.random() < p.guard)) { al.hp -= Math.max(1, Math.round(reduceT(src.atk * (src.mul || 1) * rnd(.9, 1.1), al.df, al.mdf, src.dtype || 'phys', 0))); if (al.hp <= 0) { al.down = true; CNT.down++; } return; } }
     if (Math.random() < p.dodge) { if (p.shadow) for (let i = 0; i < p.shadow.knives && e.hp > 0; i++) hit({ mul: p.shadow.mul }); return; }
-    const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); let dmg = reduceT(raw, p.def, p.mdef, src.dtype || 'phys', 0);
+    const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); const rd = p.resolve ? st.resolve * p.resolve.def : 0; let dmg = reduceT(raw, p.def + rd, p.mdef + rd, src.dtype || 'phys', 0);
     if (Math.random() < p.block) dmg *= .5;
     if (p.lastStand && s.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;
     dmg = Math.max(1, Math.round(dmg)); s.hp -= dmg;
