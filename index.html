@@ -145,7 +145,13 @@ body.rest #restNote { display:block; }
 
 #speedBtn { flex:none; height:2.2em; padding:0 .6em; border-radius:.6em; border:.13em solid #1d130c; background:#5a3d27; color:#ffd34e; font-family:inherit; font-size:.95em; cursor:pointer; display:none; }
 body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color:#fff; }
-#skipBtn { display:none; position:absolute; right:.6em; top:3.2em; z-index:6; padding:.3em .9em; border-radius:.6em; border:.13em solid #1d130c; background:rgba(40,28,18,.85); color:#fff; font:inherit; font-size:.85em; cursor:pointer; } body.cut #skipBtn { display:block; }
+#skipBtn { display:none; position:absolute; right:.6em; top:3.2em; z-index:6; padding:.3em .9em; border-radius:.6em; border:.13em solid #1d130c; background:rgba(40,28,18,.85); color:#fff; font:inherit; font-size:.85em; cursor:pointer; } body.cut #skipBtn { display:block; top:calc(.8em + var(--st)); }
+/* cutscene (Step 3.10d-2b): every UI element goes away, the scene fills the whole screen */
+#top, #bagBtn { transition:opacity .35s; }
+body.cut #top, body.cut #bagBtn, body.cut #restNote, body.cut #stageName { opacity:0; pointer-events:none; }
+body.cut #panel { transform:translateY(105%); }
+body.cut #p-adv { top:0; }
+#capt { position:absolute; left:10%; right:10%; bottom:13%; z-index:6; text-align:center; color:#fff; font-size:1.05em; line-height:1.4; text-shadow:0 .1em .2em #000, 0 0 .4em #000; opacity:0; transition:opacity .8s; pointer-events:none; } #capt.on { opacity:1; }
 #dbgOv { z-index:50; } .box.dbg { width:88%; max-height:86%; overflow-y:auto; padding:1em; }
 .dgrid { display:grid; grid-template-columns:1fr 1fr; gap:.45em; margin-bottom:.6em; }
 .dgrid button, .dcards button { font-family:inherit; font-size:.72em; padding:.55em .3em; border-radius:.5em; border:.12em solid #2b1d14; background:#fff3dc; cursor:pointer; color:#2b1d14; }
@@ -170,6 +176,7 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
   <div class="page on" id="p-adv">
     <canvas id="cv"></canvas>
     <button id="skipBtn">Skip &raquo;</button>
+    <div id="capt"></div>
     <h2 id="stageName">1. Meadow Road</h2>
     <p id="restNote">Resting... events still find you, just slower.</p>
     <button class="cbtn yellow" id="start">START</button>
@@ -215,7 +222,7 @@ body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '310d2f';  /* bump on every release: cache-busts scripts and assets */</script>
+<script>const VER = '310d3';  /* bump on every release: cache-busts scripts and assets */</script>
 <script src="js/data.js?v=39"></script>
 <script src="js/cards.js?v=39"></script>
 <script src="js/rig.js?v=39"></script>
