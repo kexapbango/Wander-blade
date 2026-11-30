@@ -49,6 +49,7 @@ with sync_playwright() as p:
     pg.evaluate("S.hero='ranger3'; applyHero(); window.__f=[]; const of2=Scene.float; Scene.float=(t,c,w,b)=>{ if(t==='Winds up...'||t==='Enraged!'||t==='Backup!') window.__f.push(t); return of2(t,c,w,b); };")
     for label, key, ally in (('normal orc', 'orc', True), ('BOSS with ally', None, True), ('BOSS solo', None, False)):
         pg.evaluate("window.__f=[]; window.__r=null; S.hp=stats().maxhp; DBG.ally=%s" % ("'valkyrie'" if ally else 'null'))
+        pg.evaluate("window.NO_INTRO = true")        # the boss intro cutscene is tested in test_intro.py
         pg.evaluate("(()=>{ fight(%s).then(v=>window.__r=String(v)).catch(e=>window.__r='ERR '+e); })()" % ("makeEnemy('orc','fight')" if key else "makeBoss()"))
         for i in range(600):
             pg.wait_for_timeout(120)
