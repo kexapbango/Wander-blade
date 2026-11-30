@@ -17,6 +17,7 @@ const ENEMIES = {
 // theme = placeholder colours until the arc has its own art in assets/scene/arcN/ (tint recolours arc 1's art)
 const STAGES = [
   { name:'Meadow Road', scenes:7, sky:['#8fd3ff','#e4f7ff'], theme:{}, pool:['goblin','satyr','satyr2','satyr3','orc','golem'],
+    story:'The Boar King and his raiders are burning the farms along Meadow Road. Someone has to stop them.',     // Day 1 line (Step 3.10d-3)
     boss:{ name:'Boar King', fx:'boar', hp:260, atk:13, def:10, combo:.1, xp:120, coin:60,
       abil:{ heavy:{ every:4, mul:2 }, enrage:{ at:.5, atk:.25 },
         minions:{ at:[.66,.33], atk:.5, units:[{ key:'goblin', fx:'goblin', sc:.9, hp:.2 }, { key:'ogre', fx:'ogre', sc:1, hp:.3, ally:true, shout:'Bring out the big one!' }] } } } },     // abil (Step 3.10b/c): heavy = every Nth round a warning, then a first hit x mul; enrage = +atk share under a HP share; minions = one is called at each HP share in `at` (hp/atk = share of the boss's max HP / ATK at that moment, def = share of its DEF; your ally hits them first). Arcs 2/3 get theirs later (data only)
@@ -80,7 +81,7 @@ const UP_COST = { core: { base: 15, grow: 1.10 }, special: { base: 30, grow: 1.1
 const UP_CORE = {
   hp:  { name: 'HP',  stat: 'maxhp', per: .04, max: 25 },
   atk: { name: 'ATK', stat: 'atk',   per: .04, max: 25 },
-  def: { name: 'DEF', stat: 'def',   flat: .6,  max: 25 },   // flat, and a hybrid bundle: one purchase gives +flat to BOTH Physical and Magical DEF (each side has its own - / +)
+  def: { name: 'DEF', stat: 'def',   per: .08, max: 25, hybrid: true },   // % of the hero's own base DEF / MDEF per level (25 levels = x3), a hybrid bundle: one purchase gives it to BOTH Physical and Magical DEF (each side has its own - / +)
 };
 // specials: each hero has 3 (HEROES[].sp). f(p, lv) adds lv levels to the stats; d(lv) describes the total
 const UP_SPECIAL = {
@@ -101,14 +102,15 @@ const UP_ABILITY = {
     d: r => `every ${r >= 5 ? 2 : 3}${r >= 5 ? 'nd' : 'rd'} shot is a charged arrow that always crits` + (r > 1 ? `, +${15 * (r - 1)}% damage` : '') },
   shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { knives: 1 + (r >> 1), mul: .5 + .1 * (r - 1) }; p.dodge += .02 * r; },
     d: r => `+${2 * r}% dodge; after a dodge, counter with ${1 + (r >> 1)} free ${r >> 1 ? 'knives' : 'knife'} at ${50 + 10 * (r - 1)}% ATK each` },
-  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { pct: .05 + .01 * r, max: 5 + (r >> 1) },
-    d: r => `each hit taken (blocked too) gives +${5 + r}% ATK this fight, up to ${5 + (r >> 1)} stacks` },
+  // Step 3.10d revamp: a hit taken gives hybrid DEF (not ATK); DEF above `from` (the higher of Physical / Magical) turns into ATK at `k` per point, capped at the OLD full-stack ATK bonus (so insane DEF just reaches the cap)
+  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { def: .5 + .1 * r, k: .1, from: 8, max: 5 + (r >> 1), cap: (.05 + .01 * r) * (5 + (r >> 1)) },
+    d: r => `each hit taken (blocked too) gives +${(.5 + .1 * r).toFixed(1)} Physical and Magical DEF this fight, up to ${5 + (r >> 1)} stacks. Every DEF point above 8 (the higher side) gives +10% ATK, up to +${Math.round((.05 + .01 * r) * (5 + (r >> 1)) * 100)}%` },
 };
 
 const HEROES = [
-  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:2, mdef:3, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
-  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3, mdef:3, crit:.12, combo:.3, comboMax:3, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
-  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:8, mdef:8, threat:2.5, guard:.3 }, atkDef:.2, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
+  { id:'ranger1',  name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:5.7, mdef:6, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
+  { id:'ranger2',  name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:6, mdef:6, crit:.12, combo:.3, comboMax:3, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
+  { id:'ranger3',  name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:15, def:7.7, mdef:7.7, threat:2.5, guard:.3 }, atkDef:.2, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 
@@ -209,6 +211,12 @@ const LINES = {
               recognize: ['YOU?! You should be dead!', 'The winged girl?! I left you bleeding on that road!', 'Impossible... you were finished!'],
               valk: ['You left me alive. That was your mistake.', 'A stranger gave me what I needed. Now you bleed.', 'Stand with me, traveler. We end this together.'],
               callTwo: ['Fine! Then you can die TOGETHER!', 'Hah! Two for the price of one!'] },
+  valkEnd:  { friendA: ['We did it. I could not have brought down the Boar King without you.', 'He is finished. I would never have beaten him alone. Thank you.'],     // Step 3.10d-3: what she says after the Boar King falls (she is standing)
+              friendB: ['I won\'t forget this. If our roads cross again, I\'ll be glad of it.', 'I won\'t forget this. If our roads cross again, I will be glad of it.'],
+              knockedA: ['I am sorry. I was too weak to stand beside you when it mattered.', 'Forgive me. I could not keep up. You carried the fight.'],           // she was knocked out
+              knockedB: ['But we killed him together, and he would never have fallen without you.'],
+              knockedC: ['Next time I\'ll stand beside you properly. Until then, thank you.'],
+              feather: ['On a fence post by the road, a single white feather rests.'] },
   valk:     { meet: ['A woman in winged armor lies by the road, one hand pressed to her side.'],
               say: ['...Don\'t come closer. Please...', 'Raiders... they were waiting for me...', 'Ngh... not like this...'],
               ask: ['I came to hunt the Boar King. His raiders were waiting on the road, and now I cannot stand.', 'The Boar King\'s raiders ambushed me. I could not get up again. I do not know what to ask of you.'],
@@ -238,12 +246,12 @@ const RIDDLES = [
   { q: 'What runs but never walks?', a: 'Water', w: ['A rabbit', 'A clock'] },
 ];
 const FORTUNE = { fight: 'a fight waits for you.', elite: 'something big and angry waits for you.', npc: 'a stranger waits, with something on their mind.', loot: 'there is treasure.', berries: 'there is sweet fruit by the road.',
-  trap: 'danger! Watch your step.', nothing: 'nothing at all. A quiet moment.', place: 'a strange place, where you must choose.', boss: 'a great shadow.' };
+  trap: 'danger! Watch your step.', nothing: 'nothing at all. A quiet moment.', place: 'a strange place, where you must choose.', boss: 'a great shadow.', boss0: 'a great shadow. The Boar King, and his raiders.' };
 const HINTS = { fight: ['Deep claw marks cut across the road, still fresh.', 'The grass ahead is trampled flat. Something big stood here.'],
   elite: ['A tree is snapped in half beside the road. Something very big did that.'], npc: ['Fresh footprints, and a dropped hat. Someone is nearby.', 'A small fire still smokes by the road. Someone was just here.'],
   loot: ['A single coin glitters in the dust, as if dropped in a hurry.', 'Something shiny lies half-buried ahead.'], berries: ['Seeds and fruit peels are scattered along the road.'],
   trap: ['The dirt ahead looks oddly smooth. Too smooth.', 'A frayed rope hangs from a branch, swaying.'], nothing: ['The tracks go in circles, then simply stop.', 'Only wind, and the sound of your own steps.'],
-  place: ['The road ahead looks... different. Hard to say how.'], boss: ['The ground trembles.'] };
+  place: ['The road ahead looks... different. Hard to say how.'], boss: ['The ground trembles.'], boss0: ['The ground trembles. Burned fences line the road: the Boar King is close.', 'Smoke hangs over the road ahead, and somewhere a great voice laughs.'] };
 const PLACE = {
   crossroads: { ask: ['The road splits in three. No signs, no hints. Which way?', 'A crossroads. Three paths, all look the same. Choose.', 'The road forks and forks again. Pick a path.'], paths: ['Left path', 'Middle path', 'Right path'],
     quiet: ['The path winds around and rejoins the road. Nothing happens.', 'A pleasant walk, and nothing more.'], fight: 'Something is waiting at the end of the path!' },

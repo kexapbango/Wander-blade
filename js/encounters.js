@@ -115,7 +115,7 @@ const NPC_H = {
     const i = await sc(talk(x.N, ln('fortune', 'ask'), [{ label: 'Look ahead' }, { label: 'No thanks', cls: 'grey' }]));
     if (i !== 0) return x.bye('You prefer surprises.', 'muted');
     const n = nextNode();
-    if (n && n.t === '?') { n.seen = true; drawTrack(); GSFX('magic'); await x.bye('Your fortune: next, ' + FORTUNE[n.real], 'good', true); }
+    if (n && n.t === '?') { n.seen = true; drawTrack(); GSFX('magic'); await x.bye('Your fortune: next, ' + FORTUNE[n.real === 'boss' && S.arc === 0 ? 'boss0' : n.real], 'good', true); }
     else await x.bye(pickNR(LINES.fortune.none), 'muted', true);
   },
   async challenger(x) {
@@ -188,7 +188,7 @@ const PLACE_H = {
     showStats(); await wait(900); return true;
   } },
   footprints: { w: 2, ok: () => !!nextNode(), async f() {                          // a vague hint about the next node (it stays a '?')
-    const n = nextNode(); log(pickNR(PLACE.footprints)); await wait(500); log(pickNR(HINTS[n.real] || HINTS.nothing), 'muted'); await wait(900); return true;
+    const n = nextNode(); log(pickNR(PLACE.footprints)); await wait(500); log(pickNR(HINTS[n.real === 'boss' && S.arc === 0 ? 'boss0' : n.real] || HINTS.nothing), 'muted'); await wait(900); return true;
   } },
 };
 async function place(force) {
@@ -236,7 +236,8 @@ async function valkMeet() {
 async function bossIntro(e, team) {
   const val = team.find(a => a.id === 'valkyrie'), STAND = 986;
   let skipped = false, release; const sp = new Promise(r => release = r), btn = $('skipBtn');
-  btn.onclick = () => { skipped = true; release(); }; document.body.classList.add('cut');
+  btn.onclick = () => { skipped = true; release(); }; document.body.classList.add('cut'); Scene.setGround(.74);                            // all UI hides (CSS body.cut); the road moves down to centre the scene on the full screen
+ 
   const rid = run && run.id, rw = ms => new Promise((res, rej) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rej('abort'); return; } if (!paused) t += 50; if (t >= ms) { clearInterval(iv); res(); } }, 50); });      // real-time wait (NOT scaled by the game speed: speech bubbles last real time); pausing still pauses it
   const W = async ms => { await Promise.race([rw(ms), sp]); if (skipped) throw 'skip'; };            // a wait that a Skip tap cuts short
   const P = async p => { await Promise.race([sc(p), sp]); if (skipped) throw 'skip'; };                // same for a Scene promise
@@ -258,5 +259,36 @@ async function bossIntro(e, team) {
     }
     Scene.raidersLeave(); Scene.bars(false); await W(400); await P(Scene.approach()); Scene.setWalking(false);                    // step in to fighting distance
   } catch (x) { if (x !== 'skip') throw x; Scene.endIntro(true); }
-  finally { document.body.classList.remove('cut'); btn.onclick = null; Scene.endIntro(false); }
+  finally { document.body.classList.remove('cut'); Scene.setGround(T.GROUND_RUN); btn.onclick = null; Scene.endIntro(false); }
+}
+
+// ---------- Step 3.10d-3: the ending after the Boar King falls ----------
+// Called by resolve() after an Arc 1 boss win. out.valk = 'friend' | 'knocked' when she fought beside you (fight() keeps her on screen for this), else run.flags.valk === 'ignored' = the feather,
+// and if you never met her there is no ending. The one-word result is saved in the MAIN save (S.valk) so it survives the run reset. No reward, no choices; Skip jumps to the end.
+function caption(t) { const c = $('capt'); if (!c) return; if (t) c.textContent = t; c.classList.toggle('on', !!t); }
+async function bossEnding(out) {
+  const res = out.valk || (run.flags && run.flags.valk === 'ignored' ? 'ignored' : null); if (!res) return;
+  S.valk = res; save();
+  let skipped = false, release; const sp = new Promise(r => release = r), btn = $('skipBtn');
+  btn.onclick = () => { skipped = true; release(); }; document.body.classList.add('cut'); Scene.setGround(.74); Scene.setWalking(false);
+  const rid = run && run.id, rw = ms => new Promise((rs, rj) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rj('abort'); return; } if (!paused) t += 50; if (t >= ms) { clearInterval(iv); rs(); } }, 50); });   // real time, like bossIntro
+  const W = async ms => { await Promise.race([rw(ms), sp]); if (skipped) throw 'skip'; };
+  try {
+    Scene.bars(true); await W(1500);                                                                 // the boss has fallen; let it settle
+    if (res === 'ignored') {
+      Scene.feather(280); await W(3600); caption(ln('valkEnd', 'feather')); await W(4200); caption('');       // you are alone: only a feather, nothing is said about her
+      await W(600);
+    } else {
+      if (res === 'knocked') { Scene.allyUp(0); GSFX('magic'); await W(1100); }                       // she gets back up
+      const say = async k => { Scene.say(ln('valkEnd', k), 'ally0', 3.4); await W(3800); };
+      if (res === 'friend') { await say('friendA'); await say('friendB'); }
+      else { await say('knockedA'); await say('knockedB'); await say('knockedC'); }
+      Scene.removeAllies(); await W(1300);                                                            // she runs off
+    }
+    Scene.bars(false); await W(500);
+  } catch (x) { if (x !== 'skip') throw x; }
+  finally {
+    caption(''); document.body.classList.remove('cut'); btn.onclick = null; Scene.setGround(T.GROUND_RUN); Scene.featherOff();
+    for (const a of Object.values(Scene._allies())) if (a.down) Scene.allyUp(a.slot); Scene.removeAllies('now'); Scene.endIntro(false);
+  }
 }

@@ -63,7 +63,7 @@ const Scene = (() => {
   let minions = {}; const minionOf = who => { const m = /^min(\d)$/.exec(who); return m ? minions[+m[1]] : null; };
   const fighter = who => who === 'hero' ? hero : who === 'enemy' ? enemy : minionOf(who) || allyOf(who);
   // gone = talking creatures left planted on the road when you walked on: they scroll out of the screen instead of vanishing
-  let enemy = null, shake = 0, freeze = 0, appr = null, apprStop = null, bars = 0, barsT = 0, flashA = 0, raiders = [], gone = []; const puffs = []; const floats = [], projs = [], bubbles = [], pending = new Set();
+  let enemy = null, shake = 0, freeze = 0, appr = null, apprStop = null, bars = 0, barsT = 0, flashA = 0, raiders = [], gone = [], feather = null; const puffs = []; const floats = [], projs = [], bubbles = [], pending = new Set();
   const heroHp = { hp: 0, max: 1, show: false };
   const eTop = e => Rig.top(e.fx) * e.sc;                                                    // height of the fighter above its feet (units)
   const hTop = () => heroDef.legacy ? 250 : Rig.top(heroDef.spr);
@@ -296,6 +296,14 @@ const Scene = (() => {
     for (const p of puffs) { const a = allies[p.slot]; if (!a) continue; const u = p.t / .8, x = allyX(a, hbx) + (p.dx + p.vx * p.t) * k, y = feet - (p.dy + 50 * u) * k;
       ctx.globalAlpha = Math.max(0, .75 * (1 - u)); ctx.fillStyle = '#e6d8bd'; ctx.beginPath(); ctx.arc(x, y, p.r * (1 + 1.4 * u) * k, 0, 7); ctx.fill(); }
     ctx.globalAlpha = 1;
+    if (feather) {                                                                          // Step 3.10d-3: a white feather drifts down onto a fence post (the 'ignored' ending)
+      const f = feather, u = Math.min(1, f.t / 3.4), e = u * u * (3 - 2 * u), px = hbx + f.dx * k, ly = feet - 84 * k, topY = H * .14, sway = Math.sin(f.t * 2.4) * 46 * k * (1 - u);
+      ctx.globalAlpha = Math.max(0, f.a);
+      ctx.globalAlpha *= Math.min(1, Math.max(0, (u - .45) * 3)); ctx.fillStyle = '#6e4a2c'; ctx.fillRect(px - 9 * k, ly + 4 * k, 18 * k, 80 * k); ctx.fillStyle = '#8a6038'; ctx.fillRect(px - 9 * k, ly + 4 * k, 18 * k, 7 * k);   // the post
+      ctx.globalAlpha = Math.max(0, f.a); ctx.save(); ctx.translate(px + sway, topY + (ly - topY) * e - 6 * k); ctx.rotate(Math.sin(f.t * 2.4) * .9 * (1 - u) - .5 * u); ctx.scale(k, k);
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#b9c4d2'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, 0, 8, 30, 0, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(0, 36); ctx.stroke(); ctx.restore(); ctx.globalAlpha = 1;
+    }
     if (flashA > .01) { ctx.fillStyle = `rgba(255,255,255,${flashA})`; ctx.fillRect(0, 0, W, H); }
     if (bars > .01) { ctx.fillStyle = '#000'; const bh = H * .1 * bars; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh); }
   }
@@ -339,7 +347,7 @@ const Scene = (() => {
         animT += dt; camp.t += dt; camp.sit += ((camp.on ? 1 : 0) - camp.sit) * Math.min(1, dt * 4); camp.fire += ((camp.on ? 1 : 0) - camp.fire) * Math.min(1, dt * 2.5);
         for (const b of bubbles) b.t += dt; while (bubbles.length && bubbles[0].t > bubbles[0].dur) bubbles.shift();
         shake = Math.max(0, shake - fdt);
-        bars += (barsT - bars) * Math.min(1, dt * 5); flashA = Math.max(0, flashA - dt * 2.2);
+        bars += (barsT - bars) * Math.min(1, dt * 5); flashA = Math.max(0, flashA - dt * 2.2); if (feather) { feather.t += dt; if (feather.out) { feather.a -= dt * 1.5; if (feather.a <= 0) feather = null; } }
         for (const p of puffs) p.t += dt; for (let i = puffs.length - 1; i >= 0; i--) if (puffs[i].t > .8) puffs.splice(i, 1);
         for (let i = raiders.length - 1; i >= 0; i--) { const r = raiders[i];
           if (r.leave) { r.dir = 1; r.off += 460 * fdt; if (r.off > 1100) { raiders.splice(i, 1); continue; } }
@@ -435,14 +443,16 @@ const Scene = (() => {
     killMinion(slot) { const m = minions[slot]; if (m && !m.dying) { m.dying = true; m.deadT = 0; } },
     removeMinions() { minions = {}; },
     // ---- boss intro cutscene (Step 3.10d-2) ----
-    bars(on) { barsT = on ? 1 : 0; },                                                                  // black bars top and bottom
+    bars(on) { barsT = on ? 1 : 0; },
+    feather(dx) { feather = { t: 0, dx: dx || 280, a: 1, out: false }; },                                   // a feather drifts down onto a fence post, dx units right of the hero
+    featherOff() { if (feather) feather.out = true; },                                                                  // black bars top and bottom
     raiders(n, fx) { raiders = []; for (let i = 0; i < n; i++) raiders.push({ fx, sc: .62, off: -150 + i * 120, y: 26 + (i % 3) * 14, lo: -330, hi: 240, sp: 150 + Math.random() * 90, dir: i % 2 ? 1 : -1, seed: Math.random() * 6, flip: false, anim: 'run', leave: false }); },   // small helpers running about behind the boss
     raidersLeave() { for (const r of raiders) r.leave = true; },
     endIntro(snap) { barsT = 0; if (!snap) return;                                                      // Skip: jump to the fighting position
       flashA = 0; puffs.length = 0; bubbles.length = 0; shake = 0; freeze = 0; raiders = [];
       for (const a of Object.values(allies)) if (a.arrive) { a.lead = 0; a.fade = null; const r = a.arrive; a.arrive = null; r(); }
       if (enemy) { camX = enemy.wx - ENEMY_X * VIEW; vel = 0; apprStop = null; if (appr) { const r = appr; appr = null; r(); } } },
-    clearEnemy() { enemy = null; gone = []; minions = {}; raiders = []; puffs.length = 0; bars = barsT = 0; flashA = 0; apprStop = null; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
+    clearEnemy() { enemy = null; gone = []; minions = {}; raiders = []; feather = null; puffs.length = 0; bars = barsT = 0; flashA = 0; apprStop = null; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
     // ---- allies (Step 3.10a). d = { fx, sc, off, hp, max, arrive }: arrive = run in from the left (resolves when in place), else just appears
     addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { bolt: !!d.bolt, fade: null, slot, fx: d.fx, sc: d.sc || 1, off: d.off || 160, seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
         showHp: true, hpNow: d.hp, hpMax: d.max });

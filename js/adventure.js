@@ -54,18 +54,21 @@ const upLocked = () => !!run;                    // Step 3.8b: while a run is ac
 function heroBase(h = hero()) {                 // base stats + Upgrade tab (core % of this hero's base, then its specials)
   const p = Object.assign({}, HERO_BASE, h.base);
   for (const k in UP_CORE) { const c = UP_CORE[k], o = upOf(h.id, k);
-    if (c.flat) { p.def += c.flat * o.u; p.mdef += c.flat * o.m; } else p[c.stat] *= 1 + c.per * o.u; }        // DEF is flat and hybrid: Physical and Magical have their own switched-on levels
+    if (c.hybrid) { p.def *= 1 + c.per * o.u; p.mdef *= 1 + c.per * o.m; } else p[c.stat] *= 1 + c.per * o.u; }        // DEF is % of base and hybrid: Physical and Magical have their own switched-on levels
   if (h.atkDef) { const a = upOf(h.id, 'atk').u; p.def += h.atkDef * a; p.mdef += h.atkDef * a; }          // Blade Warden: ATK upgrades also give hybrid DEF
   for (const k of h.sp || []) UP_SPECIAL[k].f(p, upOf(h.id, k).u);
   if (h.ab) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5
   return p;
 }
 // every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
-function statSheet(b) {
-  const pc = x => Math.round(x * 1000) / 10 + '%', rows = [['HP', b.maxhp], ['ATK', Math.round(b.atk * 10) / 10], ['DEF', r1(b.def)], ['MDEF', r1(b.mdef)], ['Crit', pc(b.crit)], ['Crit dmg', pc(b.critDmg)],
-    ['Pierce', pc(b.pen)], ['Dodge', pc(b.dodge)], ['Block', pc(b.block)], ['Combo', pc(b.combo)], ['Opening', pc(b.opening)], ['Last Stand', pc(b.lastStand)], ['2nd Wind', pc(b.swChance)]];
+function statSheet(b, h) {                      // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
+  const pc = x => Math.round(x * 1000) / 10 + '%', rows = [['HP', b.maxhp], ['ATK', Math.round(b.atk * 10) / 10], ['DEF', r1(b.def)], ['MDEF', r1(b.mdef)], ['Crit', pc(b.crit)], ['Crit dmg', pc(b.critDmg)], ['Pierce', pc(b.pen)], ['Dodge', pc(b.dodge)]];
+  const SP = { opening: ['Opening', b.opening], combo: ['Combo', b.combo], block: ['Block', b.block], lastStand: ['Last Stand', b.lastStand], secondWind: ['2nd Wind', b.swChance] };
+  for (const k of (h && h.sp) || []) if (SP[k]) rows.push([SP[k][0], pc(SP[k][1])]);
   return rows.map(([n, v]) => `<span class="${v === 0 || v === '0%' ? 'z' : ''}">${n}<b>${v}</b></span>`).join('');
 }
+// Iron Resolve (Step 3.10d): the ATK bonus = k per DEF point above `from` (higher of Physical / Magical, incl. this fight's stacks), never more than `cap`
+const resolveAtk = (p, st) => p.resolve ? Math.min(p.resolve.cap, p.resolve.k * Math.max(0, Math.max(p.def, p.mdef) + st.resolve * p.resolve.def - p.resolve.from)) : 0;
 let resetting = false;
 function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
@@ -119,7 +122,7 @@ function showStats() {
   $('rHunger').style.width = hu + '%'; $('rHunger').classList.toggle('empty', hu <= 0);
   $('rCoins').textContent = r ? r.coins : 0; $('rJunk').textContent = r ? r.junk : 0;
   $('hunger').style.width = hu + '%'; $('coins').textContent = S.coins; $('junk').textContent = S.junk;
-  $('stats').innerHTML = statSheet(heroBase());
+  $('stats').innerHTML = statSheet(heroBase(), hero());
 }
 function log(text, cls) {
   const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls;
@@ -207,7 +210,7 @@ const DMG_COL = { phys: '#ff6b6b', mag: '#b57bff', hyb: '#e58bd8' };
 async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step): no shot count, no combo, no extras
   if (DBG.win) { DBG.win = false; e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
   let atk = p.atk * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1), charged = false;
-  if (st.resolve && p.resolve) atk *= 1 + st.resolve * p.resolve.pct;      // Iron Resolve (Blade Warden)
+  atk *= 1 + resolveAtk(p, st);      // Iron Resolve (Blade Warden): DEF above 8 becomes ATK, capped
   if (free) atk *= free.mul;
   else {
     st.attacks++;
@@ -234,12 +237,12 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
       for (let i = 0; i < p.shadow.knives && e.hp > 0; i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul }); }
     }
     return; }
-  const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; let dmg = reduceT(raw, p.def, p.mdef, et, 0) * p.dmgTaken;
+  const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? st.resolve * p.resolve.def : 0; let dmg = reduceT(raw, p.def + rd, p.mdef + rd, et, 0) * p.dmgTaken;      // rd = Iron Resolve stacks of hybrid DEF
   if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
   const blocked = Math.random() < p.block; if (blocked) dmg *= .5;                         // Block (Blade Warden special)
   if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
   dmg = Math.max(1, Math.round(dmg)); S.hp -= dmg;
-  if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }     // Iron Resolve: +ATK per hit taken this fight
+  if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }     // Iron Resolve: +hybrid DEF per hit taken this fight (see resolveAtk)
   Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float('-' + dmg + (blocked ? ' Block' : ''), blocked ? '#9fd0ff' : DMG_COL[et], 'hero'); GSFX('hurt');
   if (S.hp > 0 && p.swChance && Math.random() < p.swChance) {                            // Second Wind: heal 40% of the raw hit (before DEF/block)
     const h = Math.round(raw * p.swHeal); heal(h, p); await wait(150); Scene.float('+' + h, '#7be07b', 'hero');
@@ -271,16 +274,20 @@ async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a 
   if (p.guard && Math.random() < p.guard) { Scene.float('Guard!', '#9fd0ff', 'hero'); await wait(200); return enemyAttack(e, p, st, src, who); }      // Blade Warden steps in and takes the hit
   return enemyAttackAlly(e, a, src, who);
 }
-async function fight(e, planted, allyIds) {   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
+async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { keep: true } leaves a surviving team on screen for the ending cutscene; opts.out.valk = 'friend' | 'knocked' says how she ended
+  opts = opts || {};   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
   const ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).filter((id, i, l) => ALLIES[id] && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
   const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; });
   if (e.boss && !planted && S.arc === 0 && !window.NO_INTRO) { await bossIntro(e, team); planted = true; }       // Step 3.10d-2: the Boar King's intro cutscene (js/encounters.js); Skip is on screen
   if (!team.length) return fightCore(e, planted, []);
+  const vt = team.find(a => a.id === 'valkyrie');
   team.forEach(a => { if (!a.here) Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
   let ok = false;
   try { ok = await fightCore(e, planted, team); return ok; }
   finally {
-    if (ok) { if (team.some(a => a.down)) { team.forEach(a => a.down && Scene.allyUp(a.slot)); await wait(500); } Scene.removeAllies(); }       // after a win they get up and run off
+    if (ok && vt && opts.out) opts.out.valk = vt.down ? 'knocked' : 'friend';
+    if (ok && opts.keep) { /* the ending cutscene lets them go */ }
+    else if (ok) { if (team.some(a => a.down)) { team.forEach(a => a.down && Scene.allyUp(a.slot)); await wait(500); } Scene.removeAllies(); }       // after a win they get up and run off
     else Scene.removeAllies('now');                                                                                                                       // defeat or abort: gone at once
   }
 }
@@ -328,9 +335,9 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
-  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, +${e.xp} EXP` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
+  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + e.xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   showStats(); await wait(700);
-  await gainXp(e.xp);
+  if (!e.boss) await gainXp(e.xp);                                  // bosses give no EXP / skill pick (the run resets after them)
   if (S.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
   return true;
 }
@@ -409,7 +416,11 @@ async function event(type) {
 }
 async function resolve(n) {
   if (n.real === 'fight' || n.real === 'elite') return fight(makeEnemy(pick(stage(S.arc).pool), n.real));
-  if (n.real === 'boss') return fight(makeBoss(), false, run.flags && run.flags.valk === 'helped' ? ['valkyrie'] : []);
+  if (n.real === 'boss') {
+    const out = {}, ok = await fight(makeBoss(), false, run.flags && run.flags.valk === 'helped' ? ['valkyrie'] : [], { keep: S.arc === 0 && !window.NO_INTRO, out });
+    if (ok && S.arc === 0 && !window.NO_INTRO) await bossEnding(out);                                // Step 3.10d-3: the ending cutscene (js/encounters.js)
+    return ok;
+  }
   if (n.real === 'npc') return npcMeet();
   if (n.real === 'valk') return npcMeet('valk');
   if (n.real === 'place') return place();
@@ -501,7 +512,7 @@ function newRun() {
   run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [] };
   if (S.arc === 0) run.story = { id: 'valkyrie', day: 1 + Math.floor(Math.random() * (run.arcDays - 1)), done: false };       // Step 3.10d: she lies wounded on one random day before the boss day (Arc 1 only; old saves have no story)
   planDay(); $('log').innerHTML = '';
-  log('Day 1. You set out down ' + stage(S.arc).name + '.'); log('Tap CONTINUE for the next encounter.', 'muted'); save();
+  log('Day 1. You set out down ' + stage(S.arc).name + '.'); if (stage(S.arc).story) log(stage(S.arc).story, 'warn'); log('Tap CONTINUE for the next encounter.', 'muted'); save();
 }
 async function startOrContinue() {
   if (busy) return;
@@ -543,7 +554,7 @@ async function lose() {
 async function arcCleared() {
   const name = stage(S.arc).name; GSFX('magic'); log(name + ' cleared!', 'good');
   run = S.run = null; S.arc++; save();
-  await message('Arc cleared!', `You beat ${name}!<br>Next: ${stage(S.arc).name}.<br><small>(Step 4: choose a permanent arc skill here.)</small>`, 'Continue');
+  await message('Arc cleared!', `You beat ${name}!<br>` + (S.arc === 1 ? 'The Boar King is gone. The farms along Meadow Road are safe at last.<br>' : '') + `Next: ${stage(S.arc).name}.<br><small>(Step 4: choose a permanent arc skill here.)</small>`, 'Continue');
   Scene.clearEnemy(); setMode('idle');
 }
 
@@ -656,9 +667,9 @@ let upHero = null;                               // the hero shown on the Upgrad
 const upCost = (kind, b) => Math.round(UP_COST[kind].base * Math.pow(UP_COST[kind].grow, b - (UP_COST[kind].off || 0)));
 function defRows(h) {                           // DEF is a hybrid bundle: one Buy for both sides, but Physical and Magical each get their own - / +
   const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('core', o.b), atMax = o.b >= def.max, b = heroBase(h), lk = upLocked();
-  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>+${r1(def.flat * o[f])} (total ${r1(tot)})</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
+  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>+${Math.round(def.per * o[f] * 100)}% (total ${r1(tot)})</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
     <button class="ub" data-k="def" data-f="${f}" data-a="-1" ${lk || o[f] <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="def" data-f="${f}" data-a="1" ${lk || o[f] >= o.b ? 'disabled' : ''}>+</button></div>`;
-  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>+${def.flat} Physical and Magical DEF per level bought</small><small>${o.b} bought · max ${def.max}</small></div>
+  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>+${Math.round(def.per * 100)}% of base Physical and Magical DEF per level bought</small><small>${o.b} bought · max ${def.max}</small></div>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="def" data-kind="core" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`
     + side('Physical DEF', 'u', b.def) + side('Magical DEF', 'm', b.mdef);
 }
@@ -680,7 +691,7 @@ function abRow(h) {
 function renderUp() {
   const h = upHero || hero(); upHero = h;
   $('upName').textContent = h.name + (h.id === hero().id ? ' (selected)' : ''); $('upCoins').textContent = S.coins;
-  $('upLock').style.display = upLocked() ? '' : 'none'; $('upStats').innerHTML = statSheet(heroBase(h));
+  $('upLock').style.display = upLocked() ? '' : 'none'; $('upStats').innerHTML = statSheet(heroBase(h), h);
   $('upCore').innerHTML = Object.keys(UP_CORE).map(k => upRow(h, k, 'core', UP_CORE[k])).join('');
   $('upSpec').innerHTML = (h.sp || []).length ? h.sp.map(k => upRow(h, k, 'special', UP_SPECIAL[k])).join('') : '<p class="upnote">This hero has no specials.</p>';
   $('upAb').innerHTML = h.ab ? abRow(h) : '<p class="upnote">This hero has no ability.</p>';
