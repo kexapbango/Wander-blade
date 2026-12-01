@@ -118,6 +118,9 @@ const HEROES = [
 // kind: 'story' (slot 0: joins at a set moment, e.g. the Valkyrie at the Arc 1 boss) or 'summon' (slot 1: a skill/card creature, one fight; Step 4 Meadow Companion). hp / atk = fraction of the hero's max HP / ATK.
 // threat = weight when an enemy picks who to hit (heroes have `threat` in HERO_BASE; the Warden also has `guard`: chance to step in when an ally is hit). off = units behind the hero, sc = size.
 const ALLIES = {
+  stray:  { fx:'goblin',  name:'Stray',        kind:'card', slot:1, hp:.3, atk:.3, def:3, mdef:3, threat:.5, sc:.8, off:300 },     // card allies (Stage C): shares of YOUR stats, summon slot 1 (one at a time)
+  squire: { fx:'ranger3', name:'Squire',       kind:'card', slot:1, hp:.5, atk:.5, def:6, mdef:6, threat:.8, sc:1,  off:300 },
+  clone:  { fx:'ranger1', name:'Shadow Clone', kind:'card', slot:1, hp:.6, atk:.6, def:5, mdef:5, threat:1,  sc:1,  off:300 },     // fx is set to your hero's rig when the fight starts
   valkyrie: { fx:'valkyrie1', name:'Valkyrie', kind:'story', slot:0, of:'enemy', hp:.5, atk:.75, def:.5, mdef:.5, threat:.6, sc:1, off:160 },     // of:'enemy': hp / atk / def / mdef are shares of the enemy's BASE stats (e.base, taken at the fight start: Enrage etc. never raise them), not of the hero
 };
 // Creatures you can meet on the road or at camp without fighting. Their LOOK says nothing about what they want (that is the point).

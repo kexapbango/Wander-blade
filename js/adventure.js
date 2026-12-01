@@ -33,7 +33,7 @@ const tier = a => Math.floor(a / STAGES.length); // after the last arc the list 
 const rnd = (a, b) => a + Math.random() * (b - a);
 function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
 const GSFX = n => { try { const a = new Audio('assets/sfx/sfx_' + n + '.ogg?v=' + VER); a.volume = .35; a.play().catch(() => {}); } catch (e) {} };
-const CARD_BY_ID = Object.fromEntries(CARD_POOL.map(c => [c.id, c]));
+const CARD_BY_ID = Object.fromEntries(CARDS_ALL.map(c => [c.id, c]));
 
 const DBG = { win: false, ally: null };      // ally = an ALLIES id that joins the NEXT fight (debug menu)
 // ---------- save ----------
@@ -81,7 +81,7 @@ function stats() {
   if (run) {          // cards and effects are hybrid: replay them on a copy that carries Magical DEF as its `def`, then read it back
     const q = Object.assign({}, p, { def: p.mdef });
     for (const t of [p, q]) {
-      for (const id in run.cards) for (let i = 0; i < run.cards[id]; i++) CARD_BY_ID[id].f(t);
+      for (const id in run.cards) if (CARD_BY_ID[id]) for (let i = 0; i < run.cards[id]; i++) CARD_BY_ID[id].f(t);
       for (const e of run.effects) t[e.stat] *= e.mult;
     }
     p.mdef = q.def;
@@ -207,9 +207,9 @@ const reduce = (atk, def, pen) => { const d = Math.max(0, def * (1 - pen)); retu
 const reduceT = (atk, pd, md, type, pen) => type === 'mag' ? reduce(atk, md, pen) : type === 'hyb' ? (reduce(atk, pd, pen) + reduce(atk, md, pen)) / 2 : reduce(atk, pd, pen);
 const DMG_COL = { phys: '#ff6b6b', mag: '#b57bff', hyb: '#e58bd8' };
 
-async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step): no shot count, no combo, no extras
+async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step / Parry): no shot count, no combo, no extras
   if (DBG.win) { DBG.win = false; e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
-  let atk = p.atk * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1), charged = false;
+  let atk = (p.sbash ? Math.max(p.def, p.mdef) : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = p.pen, miss = false, copy = 0;      // Shield Bash: DEF is the attack stat; Archmage: x0.5
   atk *= 1 + resolveAtk(p, st);      // Iron Resolve (Blade Warden): DEF above 8 becomes ATK, capped
   if (free) atk *= free.mul;
   else {
@@ -217,38 +217,123 @@ async function heroAttack(e, p, st, free) {        // free = {mul}: a counter sh
     if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
     if (p.opening && st.attacks === 1) atk *= 1 + p.opening;           // Opening Shot (Forest Archer special)
     if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; atk *= 1 + p.eagle.mul; Scene.float('Eagle Eye!', '#ffd23f', 'hero'); }   // charged arrow, always crits
+    if (p.fresh && st.t < 2) atk *= 1 + p.fresh;                       // Fresh Legs: the first 2 rounds
+    if (p.counterStance && st.counter) { atk *= 1 + p.counterStance; pen = 1 - (1 - pen) * .5; st.counter = false; }   // Counter Stance: after a hit you took: +30%, ignores half the DEF
+    if (p.momentum) atk *= 1 + p.momentum * Math.min(10, st.attacks - 1);                                            // Momentum
+    if (st.spell) { atk *= 1 + p.spellblade; st.spell = false; }       // Spellblade: the attack after a skill cast
+    if (st.copy) { copy = st.copy; st.copy = 0; }                      // Copycat: the boss's heavy blow comes back
+    if (p.dice) { const r = 1 + Math.floor(Math.random() * 6); if (r === 6) { atk *= 3; Scene.float('Six!', '#ffd23f', 'hero'); } else if (r === 1) miss = true; }   // Loaded Dice
   }
-  const crit = charged || Math.random() < p.crit; if (crit) atk *= p.critDmg;
-  const t = (e.mins || []).find(m => m.hp > 0) || e, id = t.id || 'enemy';      // a living minion is always the target first (decoy), then the boss
-  const dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), t.def, t.mdef, p.atype, p.pen)));
-  await sc(Scene.attack('hero', t.off || 0));
-  t.hp -= dmg; Scene.hurt(id, crit); GSFX('bump');
-  if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
-  Scene.float(dmg + (crit ? '!' : ''), crit ? '#ffd23f' : '#ffffff', id, crit);
-  if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
-  if (p.steal) { heal(dmg * p.steal, p); showStats(); }
+  const crit = !miss && (charged || Math.random() < p.crit); if (crit) atk *= p.critDmg;
+  const t = (e.mins || []).find(m => m.hp > 0) || e, id = t.id || 'enemy', hp0 = t.hp;      // a living minion is always the target first (decoy), then the boss
+  if (miss) { await sc(Scene.attack('hero', t.off || 0)); Scene.float('Miss!', '#9fe3ff', id); GSFX('jump'); }
+  else {
+    let dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), t.def, t.mdef, p.atype, pen) * (p.execute && t === e && e.hp < e.maxhp * .5 ? 1 + p.execute : 1))) + copy;      // Finisher: +120% below half HP
+    await sc(Scene.attack('hero', t.off || 0));
+    t.hp -= dmg; Scene.hurt(id, crit); GSFX('bump');
+    if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
+    Scene.float(dmg + (crit ? '!' : ''), crit ? '#ffd23f' : '#ffffff', id, crit);
+    if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
+    if (p.steal) { heal(dmg * p.steal, p); showStats(); }
+    if (p.execute && t === e && e.hp <= 0 && hp0 < e.maxhp * .25) {      // Finisher: a kill below 25% HP heals 10% max HP and drops extra coins
+      heal(p.maxhp * .1, p); const x = Math.max(1, Math.round(e.coin * .5)); gain(x, 0); Scene.float('Finisher! +' + x, '#ffd23f', 'hero'); showStats();
+    }
+  }
+  if (!free && e.hp > 0 && !p.bloodPact) {                           // skill cards: on a crit, then every Nth normal attack
+    if (crit) for (const [sid, d] of SKS(p)) if (d.trig.crit && e.hp > 0) await castSkill(e, p, st, sid);
+    for (const [sid, d] of SKS(p)) if (d.trig.atk && st.attacks % d.trig.atk === 0 && e.hp > 0) await castSkill(e, p, st, sid);
+  }
+}
+// ---------- skill engine (Step 4b Stages B + C): same rules as the sim (tools/balance_sim.js cast()). No animations yet: a label on the hero + damage numbers ----------
+const SK_COL = { spark: '#ffe14d', frost: '#8fd8ff', fireball: '#ff8a3d', venom: '#7be07b', meteor: '#ff6b3d', drain: '#c58bff', barrage: '#d9a8ff', starfall: '#ffd6ff', ember: '#ff9a4d', mending: '#fff3a0', chainlight: '#ffe14d', vine: '#8fe06b', blizzard: '#8fd8ff', dshield: '#fff3a0', storm: '#ffe14d', tempest: '#ffe14d', inferno: '#ff6b3d', phoenix: '#ffb050', timestop: '#d9c8ff' };
+const SKS = p => Object.keys(p.sk || {}).map(id => [id, SK_ALL[id]]).filter(([, d]) => d && d.trig);     // castable skills (passives like Echo have no trigger)
+const cdEff = (d, p) => Math.max(1, Math.round((d.trig.cd + (p.echo ? 1 : 0)) * (p.cdMul || 1)));         // Echo +1, Overclock x0.5
+async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (no crit) on the first living minion or the boss (or all of them), then burn/poison, slow, stun, heal, shield
+  const d = SK_ALL[id], lv = p.sk[id], col = SK_COL[id] || '#c58bff', ign = Math.min(.95, (d.ign || 0) + (p.arcPen || 0));
+  let m = 1 + (d.up == null ? .2 : d.up) * (lv - 1); if (SK_FIRE.has(id) && p.fireUp) m *= 1 + p.fireUp; if (p.skillMul) m *= p.skillMul;
+  if (p.castCost) { S.hp = Math.max(1, S.hp - S.hp * p.castCost); showStats(); }                            // Overclock: each cast costs HP
+  Scene.float(d.n + '!', col, 'hero'); GSFX('magic'); await wait(220);
+  if (d.mul) for (let i = 0; i < (d.times || 1) && e.hp > 0; i++) {
+    const living = (e.mins || []).filter(x => x.hp > 0), tgs = d.area ? living.concat([e]) : [living[0] || e];
+    for (const t of tgs) {
+      const tid = t.id || 'enemy', dm = Math.max(1, Math.round(reduceT(p.atk * d.mul * m * rnd(.9, 1.1), t.def * (1 - ign), t.mdef * (1 - ign), d.type || 'mag', 0)));
+      t.hp -= dm; Scene.hurt(tid, false); GSFX('bump');
+      if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
+      Scene.float(dm, col, tid);
+      if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
+      if (d.drain) { heal(dm * d.drain, p); showStats(); }
+    }
+    if (i < (d.times || 1) - 1) await wait(130);
+  }
+  if (d.heal) { const h = Math.round(p.maxhp * d.heal * m); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); showStats(); }
+  if (d.shield) { st.shield = (st.shield || 0) + p.maxhp * d.shield * m; Scene.float('Shield!', col, 'hero'); }
+  if (e.hp > 0) {
+    if (d.dot) { st.dot = { dmg: p.atk * d.dot.mul * m, left: d.dot.n, col }; Scene.float(id === 'venom' ? 'Poisoned' : 'Burning', col, 'enemy'); }
+    if (d.slow) { st.slowK = d.slow.k; st.slowLeft = d.slow.n; Scene.float('Slowed', col, 'enemy'); }
+    if (d.stun) { st.stun = Math.max(st.stun, d.stun); Scene.float('Stunned!', col, 'enemy', true); }
+  }
+  if (d.resetCd) for (const x in st.cd) st.cd[x] = Math.max(0, cdEff(SK_ALL[x], p) - 1);                   // Tempest: every cooldown is ready next round
+  if (p.manaSponge) { heal(p.maxhp * p.manaSponge, p); showStats(); }                                         // Mana Sponge
+  if (p.spellblade) st.spell = true;                                                                          // Spellblade
+  if (p.echo && !opt.echo && e.hp > 0) await castSkill(e, p, st, id, { echo: true, triggered: true });        // Echo: casts twice, the second does not retrigger
+  if (!opt.triggered && !p.bloodPact) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && e.hp > 0 && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
+  await wait(180);
+}
+async function roundStart(e, p, st, turn) {         // start of each round: Inferno Ground, Time Stop (once per fight)
+  st.t = turn; if (p.bloodPact) return;
+  for (const [id, d] of SKS(p)) {
+    if (d.trig.fight && !st.once[id] && e.hp > 0) { st.once[id] = 1; await castSkill(e, p, st, id); }
+    if (d.trig.round && e.hp > 0) await castSkill(e, p, st, id);
+  }
+}
+async function cdStage(e, p, st) {                  // "every N rounds" skills use a cooldown counter per skill (so Tempest can reset them). Blood Pact: no cooldowns, one cast a round for 4% max HP
+  const l = SKS(p).filter(([, d]) => d.trig.atk || d.trig.cd || d.trig.crit || d.trig.round);
+  if (p.bloodPact) { if (!l.length || S.hp <= 1) return; const [id] = l[st.pact++ % l.length]; S.hp = Math.max(1, S.hp - p.maxhp * .04); showStats(); await castSkill(e, p, st, id); return; }
+  for (const [id, d] of SKS(p)) if (d.trig.cd && e.hp > 0) { st.cd[id] = (st.cd[id] || 0) + 1; if (st.cd[id] >= cdEff(d, p)) { st.cd[id] = 0; await castSkill(e, p, st, id); } }
+}
+async function avoidTrig(e, p, st) { if (p.bloodPact) return; for (const [id, d] of SKS(p)) if (d.trig.avoid && e.hp > 0) await castSkill(e, p, st, id); }     // Vine Lash: on a dodge or block
+async function lowTrig(e, p, st) {                  // Divine Shield: once, below 40% HP
+  if (p.bloodPact || S.hp <= 0) return;
+  for (const [id, d] of SKS(p)) if (d.trig.low && !st.once[id] && S.hp < p.maxhp * d.trig.low) { st.once[id] = 1; await castSkill(e, p, st, id); }
+}
+async function tryDeath(e, p, st) {                 // the hero fell: Phoenix Rebirth (revive + blast), then Last Word (1 HP + the damage you took). true = still alive
+  const ph = p.sk && p.sk.phoenix && SK_ALL.phoenix;
+  if (ph && !st.once.phoenix && !p.bloodPact) { st.once.phoenix = 1; S.hp = Math.max(1, p.maxhp * ph.revive); Scene.float('Rebirth!', '#ffb050', 'hero', true); GSFX('magic'); showStats(); await wait(400); await castSkill(e, p, st, 'phoenix', { triggered: true }); return true; }
+  if (p.lastWord && !st.lw) { st.lw = 1; S.hp = 1; const dm = Math.max(1, Math.round(st.taken * p.lastWord)); e.hp -= dm; Scene.enemyHp(e.hp, e.maxhp); Scene.hurt('enemy', true); Scene.float('Last Word! ' + dm, '#ff6bd6', 'enemy', true); GSFX('magic'); showStats(); await wait(500); return true; }
+  return false;
+}
+async function tickDot(e, st) {                     // burn / poison: hits the boss itself each round, ignores DEF
+  const dm = Math.max(1, Math.round(st.dot.dmg)); st.dot.left--; e.hp -= dm;
+  Scene.hurt('enemy', false); Scene.enemyHp(e.hp, e.maxhp); Scene.float(dm, st.dot.col, 'enemy'); await wait(260);
 }
 async function enemyAttack(e, p, st, src, who) {       // src = who hits (the boss by default; a minion in Step 3.10c), who = its scene id
   src = src || e; who = who || 'enemy';
   await sc(Scene.attack(who));
+  if (p.parry && Math.random() < p.parry) { Scene.float('Parry!', '#ffd23f', 'hero'); GSFX('jump'); await wait(250); await heroAttack(e, p, st, { mul: 1 }); return; }      // Parry: avoid the hit, counter for 100% ATK
   if (Math.random() < p.dodge) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump');
     if (p.shadow) {                                                                          // Shadow Step (Knife Scout): free counter knives
       await wait(250); Scene.float('Shadow Step!', '#c9a8ff', 'hero');
       for (let i = 0; i < p.shadow.knives && e.hp > 0; i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul }); }
     }
+    await avoidTrig(e, p, st);
     return; }
-  const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? st.resolve * p.resolve.def : 0; let dmg = reduceT(raw, p.def + rd, p.mdef + rd, et, 0) * p.dmgTaken;      // rd = Iron Resolve stacks of hybrid DEF
+  const raw = src.atk * (src.mul || 1) * (st.slowLeft > 0 ? 1 - st.slowK : 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? st.resolve * p.resolve.def : 0; let dmg = reduceT(raw, p.def + rd, p.mdef + rd, et, 0) * p.dmgTaken;      // rd = Iron Resolve stacks of hybrid DEF
   if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
   const blocked = Math.random() < p.block; if (blocked) dmg *= .5;                         // Block (Blade Warden special)
   if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
-  dmg = Math.max(1, Math.round(dmg)); S.hp -= dmg;
+  dmg = Math.max(1, Math.round(dmg));
+  if (p.copycat && src === e && e.mul > 1) st.copy = Math.round(dmg * p.copycat);          // Copycat: remember the heavy blow
+  let sh = 0; if (st.shield > 0) { sh = Math.min(st.shield, dmg); st.shield -= sh; dmg -= sh; }      // Divine Shield absorbs first
+  S.hp -= dmg; st.taken += dmg; if (p.counterStance) st.counter = true;
   if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }     // Iron Resolve: +hybrid DEF per hit taken this fight (see resolveAtk)
-  Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float('-' + dmg + (blocked ? ' Block' : ''), blocked ? '#9fd0ff' : DMG_COL[et], 'hero'); GSFX('hurt');
+  Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float((dmg > 0 ? '-' + dmg : 'Shield') + (blocked ? ' Block' : ''), blocked ? '#9fd0ff' : DMG_COL[et], 'hero'); GSFX('hurt');
   if (S.hp > 0 && p.swChance && Math.random() < p.swChance) {                            // Second Wind: heal 40% of the raw hit (before DEF/block)
     const h = Math.round(raw * p.swHeal); heal(h, p); await wait(150); Scene.float('+' + h, '#7be07b', 'hero');
   }
   if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp, e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); }
   showStats();
+  if (blocked && S.hp > 0) await avoidTrig(e, p, st);
+  await lowTrig(e, p, st);
 }
 // ---------- allies + enemy targeting (Step 3.10a) ----------
 // team = [{ id, def (ALLIES entry), slot, hp, max, atk, down }], built from the hero's stats when the fight starts. With no ally in the team nothing below runs: fights are exactly as before.
@@ -275,10 +360,11 @@ async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a 
   return enemyAttackAlly(e, a, src, who);
 }
 async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { keep: true } leaves a surviving team on screen for the ending cutscene; opts.out.valk = 'friend' | 'knocked' says how she ended
-  opts = opts || {};   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
-  const ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).filter((id, i, l) => ALLIES[id] && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
+  ALLIES.clone.fx = hero().spr; opts = opts || {};   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
+  const ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).concat(stats().summons || []).filter((id, i, l) => ALLIES[id] && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
   const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; });
   if (e.boss && !planted && S.arc === 0 && !window.NO_INTRO) { await bossIntro(e, team); planted = true; }       // Step 3.10d-2: the Boar King's intro cutscene (js/encounters.js); Skip is on screen
+  team.forEach(a => { const lv = (p.summonLv || {})[a.id]; if (lv > 1) { const k = 1 + .2 * (lv - 1); a.hp = a.max = Math.round(a.hp * k); a.atk *= k; } });       // card allies grow with the card's level
   if (!team.length) return fightCore(e, planted, []);
   const vt = team.find(a => a.id === 'valkyrie');
   team.forEach(a => { if (!a.here) Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
@@ -296,14 +382,23 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   if (planted) { Scene.turnHostile(e.maxhp); log(e.intro, 'warn'); }
   else { Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : ''); await sc(Scene.approach()); }
   Scene.setWalking(false); await wait(450);
-  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0 }, mins = []; e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
+  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0, dot: null, stun: 0, slowK: 0, slowLeft: 0, cd: {}, once: {}, shield: 0, taken: 0, t: 0, counter: false, spell: false, copy: 0, pact: 0 }, mins = []; e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
+  if (p.underdog && (e.boss || e.elite)) { const k = 1 + p.underdog; p.atk *= k; p.def *= k; p.mdef *= k; Scene.float('Underdog!', '#ffd23f', 'hero'); }      // Underdog: +25% ATK and DEF against bosses and elites
+  for (let i = 0; i < (p.coinToss || 0); i++) { if (Math.random() < .5) { p.atk *= 1.5; Scene.float('Heads! +50% ATK', '#ffd23f', 'hero'); } else { p.def *= 1.5; p.mdef *= 1.5; Scene.float('Tails! +50% DEF', '#9fd0ff', 'hero'); } await wait(300); }      // Coin Toss
   for (let turn = 0; turn < 300; turn++) {
-    // your turn: normal hits, each can start a combo chain
-    for (let h = 0; h < p.hits && e.hp > 0; h++) {
-      await heroAttack(e, p, st);
-      for (let c = 0; e.hp > 0 && c < p.comboMax && Math.random() < p.combo; c++) { await wait(200); Scene.float('Combo!', '#7fd8ff', 'hero'); await heroAttack(e, p, st); }
-      if (h < p.hits - 1) await wait(220);
+    await roundStart(e, p, st, turn);
+    // your turn: normal hits, each can start a combo chain (Overdrive / Hourglass: every 2nd round you get the whole turn twice)
+    for (let x = 0; x < (p.overdrive && (turn + 1) % p.overdrive === 0 ? 2 : 1) && e.hp > 0; x++) {
+      if (x) { Scene.float('Extra turn!', '#ffd23f', 'hero'); await wait(300); }
+      for (let h = 0; h < p.hits && e.hp > 0; h++) {
+        await heroAttack(e, p, st);
+        for (let c = 0; e.hp > 0 && c < p.comboMax && Math.random() < p.combo; c++) { await wait(200); Scene.float('Combo!', '#7fd8ff', 'hero'); await heroAttack(e, p, st); }
+        if (h < p.hits - 1) await wait(220);
+      }
     }
+    if (e.hp > 0) await cdStage(e, p, st);                                                                   // "every N rounds" skills
+    if (p.drain) { S.hp = Math.max(1, S.hp - p.maxhp * p.drain); showStats(); }                                // Borrowed Power: costs life every round, never kills
+    if (p.reaper && !e.boss && e.hp > 0 && e.hp < e.maxhp * .25) { e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float("Reaper's Mark!", '#c58bff', 'enemy', true); GSFX('magic'); await wait(400); }
     if (e.hp <= 0) break;
     for (const a of team) { if (a.down || e.hp <= 0) continue; await wait(200); await allyAttack(mins.find(m => m.hp > 0) || e, a); }       // allies hit once each, after you; minions first
     if (e.hp <= 0) break;
@@ -320,12 +415,18 @@ async function fightCore(e, planted, team) {        // planted = the creature is
     if (ab && ab.enrage && !e.enraged && e.hp < e.maxhp * ab.enrage.at) { e.enraged = true; e.atk *= 1 + ab.enrage.atk; Scene.float('Enraged!', '#ff6b3d', 'enemy', true); log(`${e.name} is enraged!`, 'warn'); GSFX('magic'); await wait(500); }
     const heavy = ab && ab.heavy && (turn + 1) % ab.heavy.every === 0;
     if (heavy) { Scene.float('Winds up...', '#ffb27f', 'enemy', true); log(`${e.name} winds up for a heavy blow!`, 'warn'); await wait(700); e.mul = ab.heavy.mul; }
+    if (st.dot && st.dot.left > 0) { await tickDot(e, st); if (e.hp <= 0) break; }       // burn / poison
     await wait(T.TURN_MS);
     // enemy turn (some enemies combo too); every hit picks its own target
+    if (st.stun > 0) { st.stun--; e.mul = 1; Scene.float('Stunned!', '#ffd23f', 'enemy'); await wait(400); }       // the enemy (and its minions) lose this turn
+    else {
     await enemyHit(e, p, st, team); e.mul = 1;
     if (S.hp > 0 && e.hp > 0 && Math.random() < e.combo) { await wait(200); Scene.float('Combo!', '#ffb27f', 'enemy'); await enemyHit(e, p, st, team); }
     for (const m of mins) { if (m.hp <= 0 || S.hp <= 0 || e.hp <= 0) continue; await wait(200); await enemyHit(e, p, st, team, m, m.id); }       // each living minion hits once, picking its own target
-    if (S.hp <= 0 || e.hp <= 0) break;
+    }
+    if (st.slowLeft > 0) st.slowLeft--;
+    if (S.hp <= 0 && !(await tryDeath(e, p, st))) break;       // Phoenix Rebirth / Last Word can save you
+    if (e.hp <= 0) break;
     await wait(T.TURN_MS);
   }
   if (S.hp <= 0) { Scene.removeMinions(); return false; }
@@ -333,11 +434,13 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   Scene.killEnemy(); GSFX('coin');
   const coins = Math.max(1, Math.round(e.coin * T.COIN_MUL * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
+  run.wins = (run.wins || 0) + 1;                               // Veteran counts these
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
   log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + e.xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   showStats(); await wait(700);
-  if (!e.boss) await gainXp(e.xp);                                  // bosses give no EXP / skill pick (the run resets after them)
+  if (!e.boss) await gainXp(e.xp);
+  if (!e.boss && p.freePick && Math.random() < p.freePick) { log("Fortune's Favourite: a free card pick!", 'good'); await chooseCard(); }                                  // bosses give no EXP / skill pick (the run resets after them)
   if (S.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
   return true;
 }
@@ -354,44 +457,97 @@ async function gainXp(x) {
   }
   showStats(); save();
 }
-function offerCards() {
-  const can = c => (run.cards[c.id] || 0) < c.max;
-  if (run.lv % 5 === 0) {                        // every 5 levels: all 3 choices are mythic
-    const m = CARD_POOL.filter(c => c.r === 'mythic' && can(c));
-    if (m.length >= 1) return m.sort(() => Math.random() - .5).slice(0, 3);
+// ---------- card framework (Step 4b, Stage A) ----------
+// 3 Skill + 3 Unique + 3 Stat slots, plus 1 Mythic slot (Mythic comes only from the altar event). Picking a new card of a full type = Swap.
+// Cards are never offered twice: an owned card only gets stronger through an Upgrade card. Skip = a few coins. All numbers are PLACEHOLDERS (balance comes last).
+const TYPE_NAME = { skill: 'Skill', unique: 'Unique', stat: 'Stat', mythic: 'Mythic', upgrade: 'Upgrade' };
+const HERO_KEY = { ranger1: 'archer', ranger2: 'scout', ranger3: 'warden' };      // hero-only cards (c.hero) use these short names
+const owned = id => (run.cards[id] || 0);
+const slotCards = s => CARDS_ALL.filter(c => c.slot === s && owned(c.id) > 0);
+const slotMax = s => (SLOT_MAX[s] || 0) + (s === 'skill' && owned('openmind') ? 1 : 0);      // Open Mind: +1 Skill slot
+const slotFull = s => slotCards(s).length >= slotMax(s);
+const upGain = (u, c) => Math.min((UP_TABLE[u] || {})[c.r] || 0, c.max - owned(c.id));
+const upTargets = u => CARDS_ALL.filter(c => c.slot !== 'mythic' && owned(c.id) > 0 && upGain(u, c) > 0);
+const cardOk = c => !owned(c.id) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
+const slotBar = () => ['skill', 'unique', 'stat', 'mythic'].map(s => `${TYPE_NAME[s]} ${slotCards(s).length}/${slotMax(s)}`).join(' · ');
+const skipCoins = () => Math.round(6 * (1 + .5 * S.arc));                        // [placeholder] Skip reward
+function wpick(list, w) {                                                         // weighted pick, removes the item from list
+  const tot = list.reduce((s, c) => s + w(c), 0); let r = Math.random() * tot;
+  const i = list.findIndex(c => (r -= w(c)) < 0); return list.splice(i < 0 ? 0 : i, 1)[0];
+}
+function buildOffer(mythicOnly) {
+  if (mythicOnly) return CARDS_ALL.filter(c => c.slot === 'mythic' && cardOk(c)).sort(() => Math.random() - .5).slice(0, 3);
+  const pity = run.pity || 0, luck = 1 + (run.luck || 0);                         // hidden: pity grows each offer without a Rare+; luck has no source yet
+  const pool = CARDS_ALL.filter(c => c.slot !== 'mythic' && cardOk(c));
+  const types = ['skill', 'unique', 'stat'].filter(t => pool.some(c => c.slot === t)), allFull = types.every(slotFull);
+  const rw = r => RARITY[r].w * (RANK[r] >= 1 ? (1 + .25 * pity) * luck : 1);     // [placeholder] pity +25% Rare+ weight per miss
+  const wt = c => rw(c.r) * (allFull ? 1 : slotFull(c.slot) ? .5 : 1.6);          // types with free slots show more, full ones less (all full = equal)
+  let up = null;
+  const nOwned = CARDS_ALL.filter(c => c.slot !== 'mythic' && owned(c.id)).length, ups = ['common', 'rare', 'epic', 'legendary'].filter(u => upTargets(u).length);
+  if (ups.length && Math.random() < Math.min(.45, .04 * nOwned + (['skill', 'unique', 'stat'].some(slotFull) ? .12 : 0))) {   // [placeholder] more often as you own more / a type fills
+    const u = wpick(ups.map(r => ({ r })), c => rw(c.r)).r;
+    up = { id: 'up_' + u, n: 'Upgrade', r: u, type: 'upgrade', d: 'Choose one of your cards to level up. Stronger rarity upgrades more levels.' };
   }
-  const pool = CARD_POOL.filter(c => c.r !== 'mythic' && can(c)), out = [];
-  while (out.length < 3 && pool.length) {
-    const tot = pool.reduce((s, c) => s + RARITY[c.r].w, 0); let r = Math.random() * tot;
-    const i = pool.findIndex(c => (r -= RARITY[c.r].w) < 0); out.push(pool.splice(i < 0 ? 0 : i, 1)[0]);
-  }
+  const out = []; while (out.length < (up ? 2 : 3) && pool.length) out.push(wpick(pool, wt));
+  if (up) out.splice(Math.floor(Math.random() * (out.length + 1)), 0, up);
+  run.pity = out.some(c => RANK[c.r] >= 1) ? 0 : pity + 1;
   return out;
 }
 const CICON = {
   stat: '<svg viewBox="0 0 20 20"><path d="M15 2h3v3L8 15l-3-3zM3 13l4 4-2 1-3-3z"/></svg>',
-  trigger: '<svg viewBox="0 0 20 20"><path d="M11 1L3 11h6l-1 8 8-10h-6z"/></svg>',
-  adventure: '<svg viewBox="0 0 20 20"><path d="M10 2c4 3 6 6 6 9a6 6 0 01-12 0c0-3 2-6 6-9z"/></svg>',
+  skill: '<svg viewBox="0 0 20 20"><path d="M11 1L3 11h6l-1 8 8-10h-6z"/></svg>',
+  unique: '<svg viewBox="0 0 20 20"><path d="M10 2c4 3 6 6 6 9a6 6 0 01-12 0c0-3 2-6 6-9z"/></svg>',
+  upgrade: '<svg viewBox="0 0 20 20"><path d="M10 2l7 8h-4v8H7v-8H3z"/></svg>',
   mythic: '<svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.9 4.3 1.5 6.3L10 15l-5.6 3.2 1.5-6.3L1 7.6 7.4 7z"/></svg>',
 };
 const ROMAN = ['', 'I', 'II', 'III', 'IV'];
-function chooseCard() {
-  const offer = offerCards(); if (!offer.length) return Promise.resolve();
-  const mythic = offer[0].r === 'mythic';
-  $('cardSub').textContent = mythic ? 'Level ' + run.lv + '! Mythic choice: pick one.' : 'Level ' + run.lv + '! Pick a skill for this run.';
-  $('cardOv').classList.toggle('mythic', mythic);
-  $('cardList').innerHTML = offer.map((c, i) => {
-    const have = run.cards[c.id] || 0, R = RARITY[c.r];
-    return `<button class="card" data-i="${i}" style="--rc:${R.color}"><span class="cic"><span class="rt">${R.name}</span>${CICON[c.kind]}</span>
-      <span class="ctx"><b>${c.n}${c.max > 1 ? ` <i>${have ? ROMAN[have] + ' → ' : ''}${ROMAN[have + 1]}</i>` : ''}</b><span>${c.d}</span></span></button>`;
-  }).join('');
-  $('cardOv').classList.add('on'); SFX('open_001');
+const cardBtn = (c, i, tag) => {
+  const R = RARITY[c.r], t = c.slot === 'mythic' ? 'mythic' : c.type;
+  return `<button class="card" data-i="${i}" style="--rc:${R.color}"><span class="cic"><span class="rt">${R.name}</span>${CICON[t]}</span>
+    <span class="ctx"><b>${c.n}${tag ? ` <i>${tag}</i>` : ''}</b><span>${c.d}</span><em class="ty">${TYPE_NAME[t]}${c.live === false ? ' · effect not built yet' : ''}</em></span></button>`;
+};
+function chooseCard(opts = {}) {                 // level-up offer (3 cards, maybe one is an Upgrade). opts.mythic = the altar's three Mythic gifts
+  const mythic = !!opts.mythic, offer = buildOffer(mythic); if (!offer.length) return Promise.resolve();
+  $('cardOv').classList.toggle('mythic', mythic); $('cardOv').classList.add('on'); SFX('open_001');
   return new Promise(res => {
-    $('cardList').querySelectorAll('.card').forEach(b => b.onclick = () => {
-      const c = offer[+b.dataset.i]; run.cards[c.id] = (run.cards[c.id] || 0) + 1;
-      $('cardOv').classList.remove('on'); GSFX('select'); log('Learned ' + c.n + (c.max > 1 ? ' ' + ROMAN[run.cards[c.id]] : '') + '.', 'good');
-      showStats(); drawTrack(); res();
-    });
+    const done = () => { $('cardOv').classList.remove('on'); showStats(); drawTrack(); save(); res(); };
+    const learn = c => { run.cards[c.id] = 1; GSFX('select'); log('Learned ' + c.n + '.', 'good'); done(); };
+    const listen = fn => $('cardList').querySelectorAll('.card').forEach(b => b.onclick = () => fn(+b.dataset.i));
+    const showOffer = () => {
+      $('cardSub').textContent = mythic ? 'The altar grants a gift. Choose one.' : 'Level ' + run.lv + '! Pick a card.';
+      $('cardSlots').textContent = slotBar();
+      $('cardList').innerHTML = offer.map((c, i) => cardBtn(c, i, c.type === 'upgrade' ? '' : slotFull(c.slot) ? 'swap' : 'Lv 1/' + c.max)).join('');
+      $('cardBack').style.display = 'none';
+      $('cardSkip').style.display = mythic ? 'none' : ''; $('cardSkip').textContent = `Skip (+${skipCoins()} coins)`;
+      $('cardSkip').onclick = () => { gain(skipCoins(), 0); GSFX('coin'); log(`You skip the pick. +${skipCoins()} coins.`, 'muted'); done(); };
+      listen(i => { const c = offer[i]; c.type === 'upgrade' ? showTargets(c) : slotFull(c.slot) ? showSwap(c) : learn(c); });
+    };
+    const sub = (txt, list, tags, fn) => {          // second screen (choose an upgrade target / a card to replace) with a Back button
+      $('cardSub').textContent = txt; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
+      $('cardList').innerHTML = list.map((c, i) => cardBtn(c, i, tags[i])).join(''); listen(i => fn(list[i]));
+    };
+    const showTargets = u => {
+      const t = upTargets(u.r);
+      sub(`Upgrade (${RARITY[u.r].name}): pick a card`, t, t.map(c => `${ROMAN[owned(c.id)]} → ${ROMAN[owned(c.id) + upGain(u.r, c)]}`), c => {
+        run.cards[c.id] = owned(c.id) + upGain(u.r, c); GSFX('select'); log(`${c.n} upgraded to ${ROMAN[run.cards[c.id]]}.`, 'good'); done();
+      });
+    };
+    const showSwap = n => {
+      const old = slotCards(n.slot);
+      sub(`${TYPE_NAME[n.slot === 'mythic' ? 'mythic' : n.type]} slots are full. Replace one with ${n.n}:`, old, old.map(c => 'Lv ' + owned(c.id)), async c => {
+        if (RANK[c.r] >= 2 && !S.noSwapWarn && !await ask('Replace ' + c.n + '?', `${RARITY[c.r].name} card, level ${owned(c.id)}. It is lost for the rest of this run.`, 'Replace')) return;
+        delete run.cards[c.id]; log(c.n + ' replaced.', 'warn'); learn(n);
+      });
+    };
+    showOffer();
   });
+}
+function renderOwned() {                        // the "your cards" list in the pause menu
+  const el = $('pauseCards'); if (!el || !run) return;
+  el.innerHTML = '<b>' + slotBar() + '</b>' + ['skill', 'unique', 'stat', 'mythic'].map(s => {
+    const l = slotCards(s).map(c => `<span style="color:${RARITY[c.r].color}">${c.n}${c.max > 1 ? ' ' + ROMAN[owned(c.id)] : ''}</span>`).join(', ');
+    return l ? `<div>${TYPE_NAME[s]}: ${l}</div>` : '';
+  }).join('');
 }
 
 // ---------- events ----------
@@ -461,12 +617,12 @@ async function npcMeet(force) {                  // force = a role id, for testi
   const bye = async (line, cls, quiet) => { if (line) log(line, cls || ''); showStats(); if (!quiet) Scene.say(pickNR(LINES.bye), 'enemy', 2); await wait(quiet ? 1100 : 1300); };
   if (NPC_H[role]) return (await NPC_H[role]({ N, c, p, a, key, bye, cb })) !== false;      // Step 3.9 roles (js/encounters.js); false = you lost a duel
   if (role === 'merchant') {
-    const meal = Math.round(8 * (1 + .5 * a)), salve = Math.round(14 * (1 + .5 * a));
+    const hg = Math.pow(.85, p.haggle || 0), meal = Math.round(8 * (1 + .5 * a) * hg), salve = Math.round(14 * (1 + .5 * a) * hg), more = p.haggle ? 1 : 0, sh = .35 + .1 * (p.haggle || 0);      // Haggler: prices -15% per level, a little extra
     Scene.say(ln('merchant', 'say'), 'enemy', 3);
     const i = await sc(talk(N, ln('merchant', 'ask') + ' <small>(Items and cards come later.)</small>',
-      [{ label: `Fruit · ${meal} coins (2 to your backpack)`, off: S.coins < meal || !bagRoom() }, { label: `Salve · ${salve} coins (+35% HP)`, off: S.coins < salve }, { label: 'No thanks', cls: 'grey' }]));
-    if (i === 0) { spend(meal); GSFX('coin'); await bye(`You buy fruit for ${meal} coins. ` + findFood(2)); }
-    else if (i === 1) { spend(salve); heal(p.maxhp * .35, p); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`You buy a salve for ${salve} coins. +35% HP.`); }
+      [{ label: `Fruit · ${meal} coins (${2 + more} to your backpack)`, off: S.coins < meal || !bagRoom() }, { label: `Salve · ${salve} coins (+${Math.round(sh * 100)}% HP)`, off: S.coins < salve }, { label: 'No thanks', cls: 'grey' }]));
+    if (i === 0) { spend(meal); GSFX('coin'); await bye(`You buy fruit for ${meal} coins. ` + findFood(2 + more)); }
+    else if (i === 1) { spend(salve); heal(p.maxhp * sh, p); Scene.float('+HP', '#7be07b', 'hero'); GSFX('magic'); await bye(`You buy a salve for ${salve} coins. +${Math.round(sh * 100)}% HP.`); }
     else await bye('You wave the merchant off.', 'muted');
   } else if (role === 'gift') {
     Scene.say(ln('gift', 'say'), 'enemy', 3);
@@ -509,7 +665,7 @@ async function npcMeet(force) {                  // force = a role id, for testi
 
 // ---------- run flow ----------
 function newRun() {
-  run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [] };
+  run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, pity: 0, luck: 0, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [] };
   if (S.arc === 0) run.story = { id: 'valkyrie', day: 1 + Math.floor(Math.random() * (run.arcDays - 1)), done: false };       // Step 3.10d: she lies wounded on one random day before the boss day (Arc 1 only; old saves have no story)
   planDay(); $('log').innerHTML = '';
   log('Day 1. You set out down ' + stage(S.arc).name + '.'); if (stage(S.arc).story) log(stage(S.arc).story, 'warn'); log('Tap CONTINUE for the next encounter.', 'muted'); save();
@@ -542,7 +698,7 @@ async function nextStep() {
   } catch (e) { if (e !== 'abort') throw e; }
   finally { setBusy(false); if (mode === 'run') Scene.setWalking(true); }
 }
-function rest() { if (mode !== 'run' || busy) return; Scene.dismissNpc(); log('You stop to rest.', 'muted'); run.starveOk = false; setMode('rest'); save(); SFX('close_001'); }
+function rest() { if (mode !== 'run' || busy) return; Scene.dismissNpc(); log('You stop to rest.', 'muted'); run.starveOk = false; { const c = stats().campfire; run.effects = run.effects.filter(x => x.tag !== 'campfire'); if (c) { run.effects.push({ stat: 'atk', mult: 1 + .15 * c, fights: 1, tag: 'campfire' }); log('Campfire Tales: +' + 15 * c + '% ATK for the next fight.', 'good'); } } setMode('rest'); save(); SFX('close_001'); }
 async function lose() {
   const d = run.day, lv = run.lv; GSFX('hurt'); Scene.heroDie(); log('You fell...', 'warn');
   run = S.run = null; S.hp = stats().maxhp;                 // for now a defeat brings HP back to full
@@ -570,7 +726,7 @@ const REST_EVENTS = [
 function restFor(sec, evSec = T.REST_EVENT_SEC) {   // apply `sec` seconds of resting; returns event texts (and .ev with what to show for each)
   const p = stats();
   S.hunger = Math.min(100, S.hunger + sec / T.REST_HUNGER_SEC);
-  heal(p.maxhp * .01 * sec / T.REST_HP_SEC, p);
+  heal(p.maxhp * .01 * sec / T.REST_HP_SEC * (1 + .3 * (p.campfire || 0)), p);       // Campfire Tales: resting heals 30% more
   run.restT = (run.restT || 0) + sec; const out = []; out.ev = [];
   while (run.restT >= evSec) { run.restT -= evSec; const e = pick(REST_EVENTS), o = e.f(run); out.push(o.t); out.ev.push({ vis: o.say || (e.vis === true ? '' : e.vis), fl: o.fl, col: o.col }); }
   return out;
@@ -637,6 +793,7 @@ function eatSel() {
   const s = S.bag[bagSel]; if (!s || S.hunger >= 100) return; const f = FOODS[s.id];
   S.hunger = Math.min(100, S.hunger + f.hunger); if (--s.n <= 0) { S.bag.splice(bagSel, 1); bagSel = -1; }
   GSFX('magic'); Scene.float('+' + f.hunger + ' hunger', '#7be07b', 'hero'); if (run) log(`You eat a ${f.name}. +${f.hunger} hunger.`, 'good');
+  if (run) { const p = stats(); if (p.glutton) { heal(p.maxhp * .1 * p.glutton, p); run.effects.push({ stat: 'atk', mult: 1 + .15 * p.glutton, fights: 2 }); log('Glutton: +' + 10 * p.glutton + '% HP and +' + 15 * p.glutton + '% ATK for 2 fights.', 'good'); } }       // Glutton
   showStats(); renderBag(); save();
 }
 $('bagBtn').onclick = () => { bagSel = -1; renderBag(); $('bagOv').classList.add('on'); SFX('open_001'); };   // just a window: the run is not paused, but CONTINUE is covered
@@ -647,7 +804,8 @@ renderBag();
 $('start').onclick = startOrContinue;
 $('next').onclick = nextStep;
 $('rest').onclick = rest;
-function setPause(on) { if (mode !== 'run') return; paused = on; Scene.setPaused(on); $('pauseOv').classList.toggle('on', on); SFX(on ? 'open_001' : 'close_001'); }
+$('swapWarn').checked = !S.noSwapWarn; $('swapWarn').onchange = e => { S.noSwapWarn = !e.target.checked; save(); };
+function setPause(on) { if (mode !== 'run') return; paused = on; Scene.setPaused(on); $('pauseOv').classList.toggle('on', on); if (on) renderOwned(); SFX(on ? 'open_001' : 'close_001'); }
 $('pauseBtn').onclick = () => setPause(!paused);
 $('resume').onclick = () => setPause(false);
 $('abandon').onclick = async () => {
@@ -772,14 +930,14 @@ function openDebug() {
   });
 }
 function closeDebug() { $('dbgOv').classList.remove('on'); paused = dbgWasPaused; Scene.setPaused(paused); }
-function showDebugCards() {
+function showDebugCards() {                      // every card (80), forced into the run: ignores slots. * = effect not built yet
   const box = $('dbgCards');
-  box.innerHTML = CARD_POOL.map(c => `<button data-id="${c.id}" style="--rc:${RARITY[c.r].color}">${c.n} <b>${run.cards[c.id] ? ROMAN[run.cards[c.id]] : ''}</b></button>`).join('');
+  box.innerHTML = CARDS_ALL.map(c => `<button data-id="${c.id}" style="--rc:${RARITY[c.r].color}">${c.live ? '' : '* '}${c.n} <b>${owned(c.id) ? ROMAN[owned(c.id)] : ''}</b></button>`).join('');
   box.classList.add('on');
   box.querySelectorAll('button').forEach(b => b.onclick = () => {
     const c = CARD_BY_ID[b.dataset.id];
-    if ((run.cards[c.id] || 0) >= c.max) { b.style.opacity = .4; return; }
-    run.cards[c.id] = (run.cards[c.id] || 0) + 1; b.querySelector('b').textContent = ROMAN[run.cards[c.id]];
+    if (owned(c.id) >= c.max) { b.style.opacity = .4; return; }
+    run.cards[c.id] = owned(c.id) + 1; b.querySelector('b').textContent = ROMAN[run.cards[c.id]];
     log('[debug] Learned ' + c.n + '.', 'muted'); showStats(); drawTrack(); save();
   });
 }

@@ -187,6 +187,17 @@ const PLACE_H = {
     const w = pick(PLACE.weather); run.effects.push({ stat: w.stat, mult: w.mult, fights: w.fights }); log(w.t, w.good ? 'good' : 'warn'); GSFX(w.good ? 'magic' : 'bump');
     showStats(); await wait(900); return true;
   } },
+  altar: { w: 1, ok: () => !!run && !slotFull('mythic') && CARDS_ALL.some(c => c.slot === 'mythic' && cardOk(c)), async f() {      // the only way to get a Mythic card: pay a price, choose 1 of 3 gifts (placeholder odds/costs)
+    if (slotFull('mythic')) { log('The altar is silent.', 'muted'); await wait(600); return true; }
+    const p = stats(), hp = Math.round(p.maxhp * .3), co = Math.round(25 * (1 + .5 * S.arc)), hu = 30;
+    const i = await sc(talk('', 'A black altar hums in the quiet. It wants something from you, and it gives back something strange.', [
+      { label: `Give blood (-${hp} HP)`, off: S.hp <= hp + 1 }, { label: `Give coins (-${co})`, off: S.coins < co }, { label: `Give your hunger (-${hu})`, off: S.hunger <= hu }, { label: 'Walk away', cls: 'grey' }]));
+    if (i < 0 || i > 2) { log('You leave the altar alone.', 'muted'); await wait(600); return true; }
+    if (i === 0) { S.hp = Math.max(1, S.hp - hp); Scene.hurt('hero', false); Scene.float('-' + hp, '#ff6b6b', 'hero'); GSFX('hurt'); }
+    else if (i === 1) { spend(co); GSFX('coin'); Scene.float('-' + co, '#ffd23f', 'hero'); }
+    else { S.hunger = Math.max(0, S.hunger - hu); Scene.float('-' + hu + ' hunger', '#ffb27f', 'hero'); }
+    showStats(); await wait(400); await sc(chooseCard({ mythic: true })); return true;
+  } },
   footprints: { w: 2, ok: () => !!nextNode(), async f() {                          // a vague hint about the next node (it stays a '?')
     const n = nextNode(); log(pickNR(PLACE.footprints)); await wait(500); log(pickNR(HINTS[n.real === 'boss' && S.arc === 0 ? 'boss0' : n.real] || HINTS.nothing), 'muted'); await wait(900); return true;
   } },
@@ -197,6 +208,7 @@ async function place(force) {
   for (const k of ids) if ((x -= PLACE_H[k].w) < 0) { id = k; break; }
   if (force) id = force;
   noteSeen(id); Scene.setWalking(false); await wait(250);
+  if (stats().trailblazer && !run.flags['pl_' + id]) { run.flags['pl_' + id] = 1; log('Trailblazer: a first visit pays off.', 'good'); await sc(giveReward(false, false)); }       // Trailblazer: a small reward the first time you enter each kind of place
   return (await PLACE_H[id].f()) !== false;
 }
 
