@@ -28,33 +28,51 @@ function makeBoss(a) { const b = STAGES[a % STAGES.length].boss, tr = 1 + .8 * M
 // one fight; s = {hp} is the hero's current HP (mutated). returns true if the hero won.
 const CNT = { turns: 0, hero: 0, enemy: 0, down: 0 };   // counters for the FIGHT LENGTH section
 function fight(p, s, e, ally) {          // ally = an ALLIES id (Step 3.10a team model: it hits once per round, the enemy picks targets by threat, the Warden's Guard)
-  const st = { attacks: 0, resolve: 0 };
+  const st = { attacks: 0, resolve: 0, t: 0, streak: 0, counter: false, hitTaken: false, dot: null, stun: 0, slowK: 0, slowLeft: 0 };
+  const SK = typeof SKILLS !== 'undefined' ? SKILLS : {}, sk = p.sk || {};     // Step 4 prep: skill cards (SKILLS in cards.js), p.sk = {id: level}
   const b = e.base = { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };
   const al = ally ? (d => { const en = d.of === 'enemy'; return { d, hp: Math.round((en ? b.maxhp : p.maxhp) * d.hp), atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; })(ALLIES[ally]) : null;
   const hit = free => { CNT.hero++;
-    let atk = p.atk, charged = false;
+    let atk = p.atk * (p.berserk && s.hp < p.maxhp * .5 ? 1 + p.berserk : 1), charged = false;
     if (p.resolve) atk *= 1 + Math.min(p.resolve.cap, p.resolve.k * Math.max(0, Math.max(p.def, p.mdef) + st.resolve * p.resolve.def - p.resolve.from));
     if (free) atk *= free.mul; else { st.attacks++;
+      if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
+      if (p.fresh && st.t < 2) atk *= 1 + p.fresh;
+      if (p.counterStance && st.counter) { atk *= 1 + p.counterStance; st.counter = false; }
+      if (p.momentum) atk *= 1 + p.momentum * Math.min(10, st.attacks - 1);     // Momentum: each attack in a fight hits harder than the last
       if (p.opening && st.attacks === 1) atk *= 1 + p.opening;
       if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; atk *= 1 + p.eagle.mul; } }
     const crit = charged || Math.random() < p.crit; if (crit) atk *= p.critDmg;
-    const tg = mins.find(m => m.hp > 0) || e, dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), tg.def, tg.mdef, p.atype, p.pen))); tg.hp -= dmg;
+    const tg = mins.find(m => m.hp > 0) || e, dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), tg.def, tg.mdef, p.atype, p.pen) * (p.execute && tg === e && e.hp < e.maxhp * .5 ? 1 + p.execute : 1))); tg.hp -= dmg;
     if (p.steal) s.hp = Math.min(p.maxhp, s.hp + dmg * p.steal);
+    if (!free) { if (crit) for (const id in sk) { const d = SK[id]; if (d && d.trig.crit) cast(id); }
+      for (const id in sk) { const d = SK[id]; if (d && d.trig.atk && st.attacks % d.trig.atk === 0) cast(id); } }
   };
-  const mins = []; e.minUsed = 0;       // the boss's minions (3.10c)
+  const mins = []; e.minUsed = 0;
+  const cast = id => { const d = SK[id], lv = sk[id], m = 1 + (d.up == null ? .2 : d.up) * (lv - 1), tg = mins.find(x => x.hp > 0) || e;     // one skill cast (magic by default, no crit; skills hit a living minion first like everyone)
+    if (d.mul) { const ig = 1 - (d.ign || 0); for (let i = 0; i < (d.times || 1); i++) { const dm = Math.max(1, Math.round(reduceT(p.atk * d.mul * m * rnd(.9, 1.1), tg.def * ig, tg.mdef * ig, d.type || 'mag', 0))); tg.hp -= dm; if (d.drain) s.hp = Math.min(p.maxhp, s.hp + dm * d.drain); } }
+    if (d.heal) s.hp = Math.min(p.maxhp, s.hp + p.maxhp * d.heal * m);
+    if (d.dot) st.dot = { dmg: p.atk * d.dot.mul * m, left: d.dot.n };
+    if (d.slow) { st.slowK = d.slow.k; st.slowLeft = d.slow.n; }
+    if (d.stun) st.stun = Math.max(st.stun, d.stun); };       // the boss's minions (3.10c)
   const enemyHit = (src) => { src = src || e; CNT.enemy++;
     if (al && !al.down) { let r = Math.random() * (p.threat + al.d.threat);
       if ((r -= p.threat) >= 0 && !(p.guard && Math.random() < p.guard)) { al.hp -= Math.max(1, Math.round(reduceT(src.atk * (src.mul || 1) * rnd(.9, 1.1), al.df, al.mdf, src.dtype || 'phys', 0))); if (al.hp <= 0) { al.down = true; CNT.down++; } return; } }
+    if (p.parry && Math.random() < p.parry) { hit({ mul: 1 }); return; }     // Parry: avoid the hit and counter for 100% ATK
     if (Math.random() < p.dodge) { if (p.shadow) for (let i = 0; i < p.shadow.knives && e.hp > 0; i++) hit({ mul: p.shadow.mul }); return; }
-    const raw = src.atk * (src.mul || 1) * rnd(.9, 1.1); const rd = p.resolve ? st.resolve * p.resolve.def : 0; let dmg = reduceT(raw, p.def + rd, p.mdef + rd, src.dtype || 'phys', 0);
+    const raw = src.atk * (src.mul || 1) * (st.slowLeft > 0 ? 1 - st.slowK : 1) * rnd(.9, 1.1); const rd = p.resolve ? st.resolve * p.resolve.def : 0; const cf = p.cornered && s.hp < p.maxhp * .5 ? 1 + p.cornered : 1; let dmg = reduceT(raw, (p.def + rd) * cf, (p.mdef + rd) * cf, src.dtype || 'phys', 0) * p.dmgTaken;
     if (Math.random() < p.block) dmg *= .5;
     if (p.lastStand && s.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;
-    dmg = Math.max(1, Math.round(dmg)); s.hp -= dmg;
+    if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
+    dmg = Math.max(1, Math.round(dmg)); s.hp -= dmg; st.streak = 0; if (p.counterStance) st.counter = true;
+    if (p.thorns && e.hp > 0) e.hp -= Math.max(1, Math.round(dmg * p.thorns));
     if (p.resolve && st.resolve < p.resolve.max) st.resolve++;
     if (s.hp > 0 && p.swChance && Math.random() < p.swChance) s.hp = Math.min(p.maxhp, s.hp + Math.round(raw * p.swHeal));
   };
-  for (let t = 0; t < 300; t++) { CNT.turns++;
-    hit(); for (let c = 0; e.hp > 0 && c < p.comboMax && Math.random() < p.combo; c++) hit();
+  for (let t = 0; t < 300; t++) { CNT.turns++; st.t = t;
+    for (let x = 0; x < (p.overdrive && (t + 1) % p.overdrive === 0 ? 2 : 1) && e.hp > 0; x++) for (let h2 = 0; h2 < p.hits && e.hp > 0; h2++) { hit(); for (let c = 0; e.hp > 0 && c < p.comboMax && Math.random() < p.combo; c++) hit(); }
+    if (e.hp > 0) for (const id in sk) { const d = SK[id]; if (d && d.trig.cd && (t + 1) % d.trig.cd === 0) cast(id); }
+    if (p.drain) s.hp = Math.max(1, s.hp - p.maxhp * p.drain);     // Borrowed Power: costs life every round, can never kill
     if (e.hp <= 0) break;
     if (al && !al.down) { const tg = mins.find(m => m.hp > 0) || e; tg.hp -= Math.max(1, Math.round(reduceT(al.atk * rnd(.9, 1.1), tg.def, tg.mdef, 'phys', 0))); if (e.hp <= 0) break; }     // the ally hits minions first
     const mn = e.abil && e.abil.minions, mu = mn ? mn.units.filter(u => !u.ally || al) : [];     // ally-flagged units only come when you fight with an ally
@@ -62,8 +80,11 @@ function fight(p, s, e, ally) {          // ally = an ALLIES id (Step 3.10a team
     const ab = e.abil;     // boss abilities (3.10b), same rules as adventure.js
     if (ab && ab.enrage && !e.enraged && e.hp < e.maxhp * ab.enrage.at) { e.enraged = true; e.atk *= 1 + ab.enrage.atk; }
     if (ab && ab.heavy && (t + 1) % ab.heavy.every === 0) e.mul = ab.heavy.mul;
+    if (st.dot && st.dot.left > 0) { e.hp -= st.dot.dmg; st.dot.left--; if (e.hp <= 0) break; }     // burn / poison tick
+    if (st.stun > 0) { st.stun--; e.mul = 1; } else {
     enemyHit(); e.mul = 1; if (s.hp > 0 && e.hp > 0 && Math.random() < e.combo) enemyHit();
-    for (const m of mins) if (m.hp > 0 && s.hp > 0 && e.hp > 0) enemyHit(m);
+    for (const m of mins) if (m.hp > 0 && s.hp > 0 && e.hp > 0) enemyHit(m); }
+    if (st.slowLeft > 0) st.slowLeft--;
     if (s.hp <= 0 || e.hp <= 0) break;
   }
   return s.hp > 0;

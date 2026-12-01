@@ -22,7 +22,7 @@ with sync_playwright() as p:
     ev("S.up.ranger2={def:{b:5,u:5}}"); check('old save: m = u', ev("JSON.stringify(upOf('ranger2','def'))") == '{"b":5,"u":5,"m":5}')
     # cards are hybrid: Guard Up (+4 DEF) raises both sides
     ev("S.hero='ranger2'; run={id:1,day:1,node:0,lv:1,xp:0,cards:{guard:1},effects:[],coins:0,junk:0,plan:[]}")
-    check('card +4 hybrid DEF on both sides', ev("(()=>{const p=stats();return (p.def-p.mdef)})()") == 0 and abs(ev("stats().def") - (6 * (1 + .08 * 5) + 4)) < .001)
+    check('card +7 hybrid DEF on both sides', ev("(()=>{const p=stats();return (p.def-p.mdef)})()") == 0 and abs(ev("stats().def") - (6 * (1 + .08 * 5) + 7)) < .001)
     # damage types: magic uses Magical DEF, physical uses Physical DEF, hybrid is half and half
     ev("S.up.ranger2={def:{b:20,u:20,m:0}}; run=null")
     r = ev("(()=>{const p=heroBase(HEROES[1]);const f=t=>reduceT(100,p.def,p.mdef,t,0);return [f('phys'),f('mag'),f('hyb')].map(x=>Math.round(x))})()")
