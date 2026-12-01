@@ -130,7 +130,7 @@ body.rest #restNote { display:block; }
 #bagGrid .slot b { position:absolute; right:.35em; bottom:.25em; color:#fff; font-size:.85em; text-shadow:0 .08em 0 #000; }
 #bagInfo { min-height:2.8em; }
 /* card picker */
-#cardOv { z-index:40; background:#000b; } #msgOv { z-index:45; }
+#cardOv { z-index:40; background:#000b; } #msgOv { z-index:45; } #confirmOv { z-index:46; }
 .cwrap { width:94%; display:flex; flex-direction:column; align-items:center; gap:.6em; }
 .ribbon { background:linear-gradient(#ffd56a,#f2b33d); border:.15em solid #2b1d14; border-radius:.4em; padding:.25em 2em; font-size:1.7em; color:#fff; text-shadow:0 .1em 0 #2b1d14, 0 0 .1em #2b1d14; box-shadow:0 .2em 0 #2b1d14; }
 #cardOv.mythic .ribbon { background:linear-gradient(#ff8a7a,#e8434f); }
@@ -141,7 +141,9 @@ body.rest #restNote { display:block; }
 .cic { flex:none; width:4.6em; height:4.6em; border-radius:.5em; background:var(--rc); border:.15em solid #2b1d14; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding-bottom:.4em; position:relative; color:#fff; }
 .cic svg { width:2.4em; height:2.4em; fill:#fff; filter:drop-shadow(0 .1em 0 #0005); }
 .rt { position:absolute; top:-.7em; left:50%; transform:translateX(-50%); background:#2b1d14; color:#fff; font-size:.6em; padding:.15em .6em; border-radius:1em; white-space:nowrap; border:.12em solid var(--rc); }
-.ctx { display:flex; flex-direction:column; gap:.3em; justify-content:center; } .ctx b { font-size:1.05em; } .ctx b i { font-style:normal; color:var(--rc); font-size:.8em; } .ctx span { font-size:.78em; line-height:1.4; }
+.ctx { display:flex; flex-direction:column; gap:.3em; justify-content:center; } .ctx b { font-size:1.05em; } .ctx b i { font-style:normal; color:var(--rc); font-size:.8em; } .ctx span { font-size:.78em; line-height:1.4; } .ctx .ty { font-size:.62em; font-style:normal; opacity:.65; text-transform:uppercase; letter-spacing:.04em; }
+#cardSlots { color:#ffe9b0; font-size:.7em; margin:-.2em 0 .2em; text-align:center; } .cwrap .row { display:flex; gap:.6em; justify-content:center; } .cwrap .cbtn { font-size:1em; padding:.4em 1.2em; }
+#pauseCards { font-size:.78em; text-align:left; line-height:1.5; margin:0 0 .8em; } #pauseCards b { display:block; margin-bottom:.2em; } .swapw { display:block; font-size:.72em; margin:.8em 0 0; }
 
 #speedBtn { flex:none; height:2.2em; padding:0 .6em; border-radius:.6em; border:.13em solid #1d130c; background:#5a3d27; color:#ffd34e; font-family:inherit; font-size:.95em; cursor:pointer; display:none; }
 body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color:#fff; }
@@ -202,7 +204,7 @@ body.cut #p-adv { top:0; }
       <button class="cbtn green" id="next">CONTINUE</button>
       <button class="cbtn grey" id="rest">REST</button>
     </div>
-    <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div class="row"><button class="cbtn green" id="resume">Resume</button></div>
+    <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div id="pauseCards"></div><div class="row"><button class="cbtn green" id="resume">Resume</button></div><label class="swapw"><input type="checkbox" id="swapWarn" checked> Warn before replacing an Epic+ card</label>
       <button class="cbtn red" id="abandon">Abandon run</button></div></div>
     <div class="ov" id="bagOv"><div class="box bag"><h3>Backpack</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
     <div class="ov" id="confirmOv"><div class="box"><h3 id="cTitle">Abandon run?</h3><p id="cMsg"></p><div class="row"><button class="cbtn grey" id="cNo">Cancel</button><button class="cbtn red" id="cYes">Yes</button></div></div></div>
@@ -211,7 +213,7 @@ body.cut #p-adv { top:0; }
   <div class="page" id="p-skills"><div class="panel soon">SKILLS<br><small>Coming soon: skills you kept from your wins.</small></div></div>
   <div class="page" id="p-upgrade"><div class="panel" id="upPanel"><div id="upHead"><button id="upPrev" aria-label="Previous hero"><svg viewBox="0 0 20 20"><path d="M13 3L5 10l8 7z"/></svg></button><b id="upName"></b><button id="upNext" aria-label="Next hero"><svg viewBox="0 0 20 20"><path d="M7 3l8 7-8 7z"/></svg></button></div><p class="upnote"><b>Coins: <span id="upCoins">0</span></b><br>Buy levels with coins. Switch bought levels off and on freely with − and +.</p><p class="upnote" id="upLock" style="display:none;color:#a33"><b>Run in progress:</b> you can still buy levels, but − and + are locked until your run ends (defeat, abandon or arc clear). Resting does not unlock them.</p><div id="upStats" class="statsheet"></div><h4>Core</h4><div id="upCore"></div><h4>Specials</h4><div id="upSpec"></div><h4>Character special</h4><div id="upAb"></div></div></div>
 
-  <div class="ov" id="cardOv"><div class="cwrap"><div class="ribbon">Choose a Skill</div><p class="csub" id="cardSub"></p><div id="cardList"></div></div></div>
+  <div class="ov" id="cardOv"><div class="cwrap"><div class="ribbon">Choose a Card</div><p class="csub" id="cardSub"></p><p id="cardSlots"></p><div id="cardList"></div><div class="row"><button class="cbtn grey" id="cardBack">Back</button><button class="cbtn yellow" id="cardSkip">Skip</button></div></div></div>
   <div class="ov" id="dbgOv"><div class="box dbg"><h3>Debug</h3><div class="dgrid" id="dbgBtns"></div><div class="dcards" id="dbgCards"></div><button class="cbtn grey" id="dbgClose">Close</button></div></div>
   <div class="ov" id="msgOv"><div class="box"><h3 id="mTitle"></h3><p id="mMsg"></p><div class="row"><button class="cbtn green" id="mOk">OK</button></div></div></div>
   <div id="tabs">
@@ -222,7 +224,7 @@ body.cut #p-adv { top:0; }
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '310d3';  /* bump on every release: cache-busts scripts and assets */</script>
+<script>const VER = '4b3';  /* bump on every release: cache-busts scripts and assets */</script>
 <script src="js/data.js?v=39"></script>
 <script src="js/cards.js?v=39"></script>
 <script src="js/rig.js?v=39"></script>
