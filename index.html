@@ -98,8 +98,10 @@ body.rest #restNote { display:block; }
 #heroSel div { flex:1; line-height:1.15; } #heroSel b { display:block; font-size:.95em; } #heroSel small { display:block; font-size:.62em; color:#7b5a3a; min-height:1.2em; }
 #heroSel button { width:2.2em; height:2.2em; border:.15em solid #3a2718; border-radius:.5em; background:#7b5a3a; color:#fff; padding:0; cursor:pointer; } #heroSel button svg { width:1.2em; height:1.2em; fill:#fff; display:block; margin:auto; }
 #stats { margin:.2em .6em .6em; }
-.statsheet { display:grid; grid-template-columns:repeat(3, 1fr); gap:.25em; font-size:.7em; margin:.4em 0 .6em; } .statsheet span { display:flex; justify-content:space-between; gap:.3em; padding:.2em .6em; background:#7b5a3a; color:#fff; border-radius:.7em; white-space:nowrap; } .statsheet span.z { opacity:.5; } .statsheet b { font-weight:normal; }
-#inv { margin:0 .5em; height:44%; text-align:center; overflow-y:auto; } #inv h3 { margin:.1em 0 .4em; font-size:1em; }
+.statsheet { position:relative; display:grid; grid-template-columns:repeat(3, 1fr); gap:.25em; font-size:.7em; margin:.4em 0 .6em; } .statsheet span[data-k] { cursor:pointer; } .statsheet i.sg { grid-column:1/-1; font-style:normal; font-size:.9em; letter-spacing:.06em; text-transform:uppercase; color:#3a2718; opacity:.75; border-bottom:.1em solid #7b5a3a66; margin-top:.25em; }
+.stip { pointer-events:none; position:absolute; z-index:6; width:78%; padding:.45em .6em; background:#2b1d14; color:#fff1d6; border-radius:.6em; font-size:1.05em; line-height:1.3; white-space:normal; box-shadow:0 .2em .6em #0006; } .stip b { font-weight:bold; } .stip em { font-style:normal; color:#ffd56a; } .stip::before { content:''; position:absolute; top:-.45em; left:calc(var(--ax) - .45em); border:.45em solid transparent; border-top:0; border-bottom-color:#2b1d14; } .stip.up::before { top:auto; bottom:-.45em; border-bottom:0; border-top:.45em solid #2b1d14; border-top-color:#2b1d14; border-bottom-color:transparent; }
+.uv { font-weight:bold; color:#b8460e; } .un.max .uv { color:#b07a00; } .maxtag { display:inline; font-size:.8em; font-weight:bold; color:#fff; background:#b07a00; border-radius:.6em; padding:0 .45em; } .statsheet span { display:flex; justify-content:space-between; gap:.3em; padding:.2em .6em; background:#7b5a3a; color:#fff; border-radius:.7em; white-space:nowrap; } .statsheet span.z { opacity:.5; } .statsheet b { font-weight:normal; }
+#p-equip { overflow:hidden; } #inv { position:absolute; left:.5em; right:.5em; top:40%; bottom:0; margin:0; display:flex; flex-direction:column; text-align:center; overflow:hidden; transition:top .22s ease; z-index:3; } #inv.drag { transition:none; box-shadow:0 -.3em .8em #0005; } #inv h3 { margin:.1em 0 .4em; font-size:1em; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; } #inv h3::before { content:''; display:block; width:2.6em; height:.3em; margin:.05em auto .3em; border-radius:.3em; background:#7b5a3a88; } #inv.drag h3::before { background:#b8460e; } #inv #grid { flex:1; min-height:0; overflow-y:auto; align-content:start; }
 #grid { display:grid; grid-template-columns:repeat(5,1fr); gap:.4em; } #grid div { aspect-ratio:1; background:#e3cfa5; border:.15em solid #7b5a3a; border-radius:.4em; }
 .soon { margin:2em 1.2em; text-align:center; padding:1em; line-height:1.7; }
 /* tabs */
@@ -124,6 +126,20 @@ body.rest #restNote { display:block; }
 .hbar, .bar { position:relative; } .hbar span, .bar span { position:absolute; inset:0; text-align:center; font-size:.75em; line-height:1.25em; color:#fff; text-shadow:0 .08em 0 #000a; }
 #bagBtn { position:absolute; left:.5em; top:.5em; width:3.4em; height:3.4em; padding:0; border:0; background:#0005; border-radius:.8em; z-index:4; }
 #bagBtn img { width:85%; margin-top:5%; } #bagBtn b { position:absolute; right:-.2em; bottom:-.2em; min-width:1.4em; padding:0 .25em; background:#2b1d14; color:#fff; border-radius:1em; font-size:.8em; }
+#cardsBtn { position:absolute; left:.5em; top:4.3em; width:3.4em; height:3.4em; padding:0; border:0; background:#0005; border-radius:.8em; z-index:4; }
+#cardsBtn svg { width:70%; margin-top:4%; fill:#f6ead2; stroke:#2b1d14; stroke-width:1.4; } #cardsBtn svg .f { fill:#ffd56a; }
+#cardsBtn b { position:absolute; right:-.2em; bottom:-.2em; min-width:1.4em; padding:0 .25em; background:#2b1d14; color:#fff; border-radius:1em; font-size:.8em; }
+.box.cards { width:94%; max-height:88%; overflow-y:auto; padding:.8em .6em; }
+#cardsNote { font-size:.7em; margin:0 0 .5em; opacity:.7; }
+#cardsCols { display:grid; grid-template-columns:repeat(3, 1fr); gap:.4em; align-items:start; }
+.ccol > h4 { margin:0 0 .3em; font-size:.8em; padding:.2em 0; background:#2b1d14; color:#ffe9b0; border-radius:.4em; } .ccol > h4.over { color:#ff8a7a; }
+.ccard { font-family:inherit; display:block; width:100%; margin:0 0 .35em; padding:.3em .3em .3em .45em; text-align:left; background:#f6ead2; color:#2b1d14; border:.12em solid #2b1d14; border-left:.45em solid var(--rc); border-radius:.4em; cursor:pointer; }
+.ccard.sel { outline:.15em solid #f2b33d; } .ccard.extra { border-style:dashed; border-left-style:solid; opacity:.8; }
+.ccard b { display:block; font-size:.74em; line-height:1.2; } .ccard i { font-style:normal; font-size:.6em; opacity:.75; display:block; }
+.ccard .tl { display:inline-block; margin-top:.2em; padding:0 .45em; border-radius:1em; background:var(--rc); color:#fff; font-size:.55em; text-transform:uppercase; letter-spacing:.04em; opacity:1; }
+.ccol .none { font-size:.65em; opacity:.45; padding:.4em 0; }
+#cardsMyth { margin-top:.3em; } #cardsMyth .ccard { width:60%; margin:0 auto .35em; }
+#cardsInfo { min-height:3.6em; font-size:.75em; margin:.5em 0; line-height:1.4; }
 #bagGrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:.5em; margin:.4em 0 .6em; }
 #bagGrid .slot { aspect-ratio:137/148; width:auto; height:auto; padding:0; border:0; border-radius:0; background:url(assets/ui/slot.png?v=39) center/100% 100% no-repeat; position:relative; }      /* the backpack's slots only: the hero's equip slots (.slot .l / .r above) stay absolutely placed */
 #bagGrid .slot.sel { background-image:url(assets/ui/slot_sel.png?v=39); } #bagGrid .slot img { width:62%; margin-top:8%; }
@@ -149,8 +165,8 @@ body.rest #restNote { display:block; }
 body.run #speedBtn { display:block; } #speedBtn.fast { background:#b8611c; color:#fff; }
 #skipBtn { display:none; position:absolute; right:.6em; top:3.2em; z-index:6; padding:.3em .9em; border-radius:.6em; border:.13em solid #1d130c; background:rgba(40,28,18,.85); color:#fff; font:inherit; font-size:.85em; cursor:pointer; } body.cut #skipBtn { display:block; top:calc(.8em + var(--st)); }
 /* cutscene (Step 3.10d-2b): every UI element goes away, the scene fills the whole screen */
-#top, #bagBtn { transition:opacity .35s; }
-body.cut #top, body.cut #bagBtn, body.cut #restNote, body.cut #stageName { opacity:0; pointer-events:none; }
+#top, #bagBtn, #cardsBtn { transition:opacity .35s; }
+body.cut #top, body.cut #bagBtn, body.cut #cardsBtn, body.cut #restNote, body.cut #stageName { opacity:0; pointer-events:none; }
 body.cut #panel { transform:translateY(105%); }
 body.cut #p-adv { top:0; }
 #capt { position:absolute; left:10%; right:10%; bottom:13%; z-index:6; text-align:center; color:#fff; font-size:1.05em; line-height:1.4; text-shadow:0 .1em .2em #000, 0 0 .4em #000; opacity:0; transition:opacity .8s; pointer-events:none; } #capt.on { opacity:1; }
@@ -160,6 +176,7 @@ body.cut #p-adv { top:0; }
 .dgrid button:disabled { opacity:.35; } .dgrid button.danger { background:#f2b0a8; }
 .dcards { display:none; grid-template-columns:1fr 1fr; gap:.35em; margin-bottom:.6em; } .dcards.on { display:grid; }
 .dcards button { border-left:.45em solid var(--rc); text-align:left; }
+.dcards .dh { grid-column:1/-1; font-size:.8em; font-weight:bold; text-align:left; border-bottom:.1em solid currentColor; margin-top:.3em; } .dcards button em { display:block; font-style:normal; font-size:.7em; opacity:.6; text-transform:uppercase; }
 </style>
 </head>
 <body>
@@ -172,7 +189,7 @@ body.cut #p-adv { top:0; }
     <div id="hero"><div class="slot l s1"></div><div class="slot l s2"></div><div class="slot l s3"></div><div class="slot r s1"></div><div class="slot r s2"></div><div class="slot r s3"></div><canvas id="heroCv"></canvas>
       <div id="heroSel"><button id="heroPrev" aria-label="Previous hero"><svg viewBox="0 0 20 20"><path d="M13 3L5 10l8 7z"/></svg></button><div><b id="heroName"></b><small id="heroInfo"></small></div><button id="heroNext" aria-label="Next hero"><svg viewBox="0 0 20 20"><path d="M7 3l8 7-8 7z"/></svg></button></div></div>
     <div id="stats" class="statsheet"></div>
-    <div id="inv" class="panel"><h3>My Equipment</h3><div id="grid"></div></div>
+    <div id="inv" class="panel"><h3 id="invHandle">My Equipment</h3><div id="grid"></div></div>
   </div>
 
   <div class="page on" id="p-adv">
@@ -183,6 +200,7 @@ body.cut #p-adv { top:0; }
     <p id="restNote">Resting... events still find you, just slower.</p>
     <button class="cbtn yellow" id="start">START</button>
     <button id="bagBtn" aria-label="Backpack"><img src="assets/items/backpack.png?v=39" alt=""><b id="bagN">0</b></button>
+    <button id="cardsBtn" aria-label="Your cards"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="15" rx="2" transform="rotate(-12 8 13)"/><rect x="9" y="3" width="11" height="15" rx="2" class="f"/></svg><b id="cardsN">0</b></button>
     <div id="panel">
       <div id="statbar">
        <div class="row">
@@ -204,9 +222,10 @@ body.cut #p-adv { top:0; }
       <button class="cbtn green" id="next">CONTINUE</button>
       <button class="cbtn grey" id="rest">REST</button>
     </div>
-    <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div id="pauseCards"></div><div class="row"><button class="cbtn green" id="resume">Resume</button></div><label class="swapw"><input type="checkbox" id="swapWarn" checked> Warn before replacing an Epic+ card</label>
+    <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div class="row"><button class="cbtn green" id="resume">Resume</button></div><label class="swapw"><input type="checkbox" id="swapWarn" checked> Warn before replacing an Epic+ card</label>
       <button class="cbtn red" id="abandon">Abandon run</button></div></div>
     <div class="ov" id="bagOv"><div class="box bag"><h3>Backpack</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
+    <div class="ov" id="cardsOv"><div class="box cards"><h3>Your cards</h3><p id="cardsNote"></p><div id="cardsCols"></div><div id="cardsMyth"></div><p id="cardsInfo">Tap a card to read it.</p><div class="row"><button class="cbtn grey" id="cardsClose">Close</button></div></div></div>
     <div class="ov" id="confirmOv"><div class="box"><h3 id="cTitle">Abandon run?</h3><p id="cMsg"></p><div class="row"><button class="cbtn grey" id="cNo">Cancel</button><button class="cbtn red" id="cYes">Yes</button></div></div></div>
   </div>
 
@@ -224,15 +243,15 @@ body.cut #p-adv { top:0; }
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '4b3';  /* bump on every release: cache-busts scripts and assets */</script>
-<script src="js/data.js?v=39"></script>
-<script src="js/cards.js?v=39"></script>
-<script src="js/rig.js?v=39"></script>
-<script src="js/rigs_heroes.js?v=39"></script>
-<script src="js/rigs_creatures.js?v=39"></script>
-<script src="js/scene.js?v=39"></script>
-<script src="js/app.js?v=39"></script>
-<script src="js/adventure.js?v=39"></script>
-<script src="js/encounters.js?v=39"></script>
+<script>const VER = '4d2b';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=4d2b"></script>
+<script src="js/cards.js?v=4d2b"></script>
+<script src="js/rig.js?v=4d2b"></script>
+<script src="js/rigs_heroes.js?v=4d2b"></script>
+<script src="js/rigs_creatures.js?v=4d2b"></script>
+<script src="js/scene.js?v=4d2b"></script>
+<script src="js/app.js?v=4d2b"></script>
+<script src="js/adventure.js?v=4d2b"></script>
+<script src="js/encounters.js?v=4d2b"></script>
 </body>
 </html>
