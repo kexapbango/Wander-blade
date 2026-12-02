@@ -43,7 +43,7 @@ function fight(p, s, e, ally) {          // ally = an ALLIES id (Step 3.10a team
       if (p.opening && st.attacks === 1) atk *= 1 + p.opening;
       if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; atk *= 1 + p.eagle.mul; } }
     const crit = charged || Math.random() < p.crit; if (crit) atk *= p.critDmg;
-    const tg = mins.find(m => m.hp > 0) || e, dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), tg.def, tg.mdef, p.atype, p.pen) * (p.execute && tg === e && e.hp < e.maxhp * .5 ? 1 + p.execute : 1))); tg.hp -= dmg;
+    const tg = mins.find(m => m.hp > 0) || e, dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), tg.def, tg.mdef, p.atype, p.ppen) * (p.execute && tg === e && e.hp < e.maxhp * .5 ? 1 + p.execute : 1))); tg.hp -= dmg;
     if (p.steal) s.hp = Math.min(p.maxhp, s.hp + dmg * p.steal);
     if (!free) { if (crit) for (const id in sk) { const d = SK[id]; if (d && d.trig.crit) cast(id); }
       for (const id in sk) { const d = SK[id]; if (d && d.trig.atk && st.attacks % d.trig.atk === 0) cast(id); } }
