@@ -20,12 +20,12 @@ const CARD_POOL = [
   // rare: simple effects
   { id:'combo',   n:'Combo Training', r:'rare', kind:'trigger', max:3, d:'+15% combo chance (hit again)', f:p => p.combo += .15 },
   { id:'leech',   n:'Leech',          r:'rare', kind:'trigger', max:3, d:'Heal 5% of damage dealt',      f:p => p.steal += .05 },
-  { id:'pierce',  n:'Piercing',       r:'common', kind:'stat',  max:2, d:'Ignore 35% of enemy DEF',      f:p => p.pen += .35 },
+  { id:'pierce',  n:'Penetration',    r:'common', kind:'stat',  max:2, d:'Ignore 35% of enemy Physical DEF',      f:p => p.ppen += .35 },
   { id:'snack',   n:'Victory Snack',  r:'rare', kind:'trigger', max:3, d:'Heal 6% max HP after each win', f:p => p.killHeal += .06 },
   { id:'scrap',   n:'Scavenger',      r:'rare', kind:'adventure', max:2, d:'+30% chance of scrap from fights', f:p => p.junkChance += .3 },
   // epic: conditions
   { id:'triple',  n:'Third Strike',   r:'epic', kind:'trigger', max:2, d:'Every 3rd attack deals +100% damage', f:p => p.triple += 1 },
-  { id:'iron',    n:'Iron Skin',      r:'epic', kind:'trigger', max:2, d:'First hit you take each fight: -50%, and all damage you take -15%', f:p => { p.ironSkin += .5; p.dmgTaken *= .85; } },
+  { id:'iron',    n:'Iron Skin',      r:'epic', kind:'trigger', max:2, d:'First hit you take each fight: -50%, and all damage you take -15%', f:p => { p.ironSkin += .5; stackDR(p, .15); } },
   { id:'thorns',  n:'Thorns',         r:'epic', kind:'trigger', max:2, d:'Reflect 60% of damage taken',    f:p => p.thorns += .6 },
   { id:'scout',   n:'Scout',          r:'epic', kind:'adventure', max:1, d:'Reveal what ? encounters are', f:p => p.scout = true },
   // legendary: build makers
@@ -39,7 +39,9 @@ const CARD_POOL = [
   { id:'endless', n:'Endless Combo',  r:'mythic', kind:'mythic', max:1, d:'+50% combo, combos never stop chaining, but -10% ATK', f:p => { p.combo += .5; p.comboMax = 99; p.atk *= .9; } },
   { id:'vamp',    n:'Vampire',        r:'mythic', kind:'mythic', max:1, d:'Heal 20% of damage dealt, but -20% max HP', f:p => { p.steal += .2; p.maxhp *= .8; } },
 ];
-const HERO_BASE = { threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:1.8, combo:0, comboMax:1, pen:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
+// Damage Reduction (dr) and Resilience (resil) stack MULTIPLICATIVELY (diminishing returns): every source calls stackDR / stackRes; stats() caps each at 80%.
+const stackDR = (p, x) => { p.dr = 1 - (1 - (p.dr || 0)) * (1 - x); }, stackRes = (p, x) => { p.resil = 1 - (1 - (p.resil || 0)) * (1 - x); };
+const HERO_BASE = { threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:1.8, combo:0, comboMax:1, ppen:0, mpen:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
   ironSkin:0, berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.4, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false,
   fresh:0, counterStance:0, momentum:0, execute:0, parry:0, overdrive:0, drain:0 };   // Step 4 prep: unique-card hooks (0 = off)
 
@@ -110,7 +112,7 @@ const CARD_DRAFT = [
   { id:'unbreakable', n:'Unbreakable',   r:'legendary', kind:'unique', max:2, hero:'warden', d:'Iron Resolve stacks last between fights',          note:'user: hero-only cards must be BIG; rebuild' },
   // ---- idea pool (the user liked the direction; written by Claude, NOT in the earlier conversation; all unmeasured) ----
   { id:'cointoss',  n:'Coin Toss',       r:'rare',      kind:'unique', max:3, src:'idea', d:'At the start of each fight: heads +50% ATK, tails +50% DEF (random, you cannot choose)', needs:['state: fight start roll'] },
-  { id:'shieldbash',n:'Shield Bash',     r:'epic',      kind:'unique', max:3, src:'idea', d:'Your attacks use your DEF instead of your ATK; +30% DEF', needs:['attack stat override'], note:'check stacking with Bulwark / Fortify (DEF cards become damage cards)' },
+  { id:'shieldbash',n:'Shield Bash',     r:'epic',      kind:'unique', max:3, src:'idea', d:'Adds 20% of your DEF and 20% of your MDEF to your ATK (30% each at level 2, 40% each at level 3); +30% DEF', needs:[], note:'bonus on top of ATK, never instead of it; check stacking with Bulwark / Fortify (DEF cards become damage cards)' },
   { id:'lastword',  n:'Last Word',       r:'epic',      kind:'unique', max:3, src:'idea', d:'Once per fight, if you would die: survive at 1 HP and deal all the damage you took this fight', needs:['state: damage taken this fight', 'trigger: on death, once'] },
   { id:'copycat',   n:'Copycat',         r:'epic',      kind:'unique', max:3, src:'idea', d:'After the boss lands its heavy blow, your next attack deals that blow back', needs:['boss heavy-blow event and damage'], note:'only matters at bosses: dead in normal fights; consider a normal-fight version' },
   { id:'bloodpact', n:'Blood Pact',      r:'legendary', kind:'unique', max:1, src:'idea', d:'Skills have no cooldown or trigger: each round you may cast one for 4% max HP', needs:['skills', 'cast choice rule'], note:'rule-changer, so no upgrades' },
@@ -174,7 +176,7 @@ const CARD_FX = {
   openmind: () => {},                                                          // +1 Skill slot: read by slotMax() in adventure.js
   fortune: p => { p.coinMul *= 1.5; p.freePick = (p.freePick || 0) + .1; },
   cointoss: p => { p.coinToss = (p.coinToss || 0) + 1; },
-  shieldbash: p => { p.sbash = 1; p.def *= 1.3; },
+  shieldbash: p => { p.sbash = (p.sbash || 0) + 1; p.def *= 1.3; },      // sbash = level (share of DEF / MDEF added as bonus damage = .1 + .1 x level)
   lastword: p => { p.lastWord = (p.lastWord || 0) + 1; },
   copycat: p => { p.copycat = (p.copycat || 0) + 1; },
   bloodpact: p => { p.bloodPact = 1; },

@@ -106,6 +106,8 @@ const Scene = (() => {
     ctx.restore();
   }
   const allyX = (a, hbx) => hbx + (a.lead - a.off + a.x - a.kb) * k;     // screen x of an ally (hbx = the hero's base x)
+  // ally lanes: even slots stand UPPER-left (drawn behind the hero), odd slots LOWER-left (drawn in front); each pair steps further left. The hero is always the furthest right.
+  const LANE_DY = 58, laneOff = s => 170 + (s % 2) * 45 + Math.floor(s / 2) * 130, laneDy = s => (s % 2 ? LANE_DY : -LANE_DY);
   let feetY = 0;            // y of the fighters' feet on screen (set every frame)
 
   // ---- fixed street: generated once from a fixed seed, so it is the same every time ----
@@ -233,13 +235,14 @@ const Scene = (() => {
     }
   };
     if (!camp.on) drawFire(hbx);                                                        // left behind: the hero walks in front of it
-    for (const a of Object.values(allies)) {                                           // allies stand behind the hero
-      if (a.bolt && a.arrive) continue;                                                                 // streaking in: only the streak is drawn (overlay)
-      const ax = allyX(a, hbx), mir = RIGS[a.fx] && RIGS[a.fx].mir; ctx.globalAlpha = a.fade != null ? a.fade : 1;
-      ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ax - (a.x - a.kb) * k, feet, 60 * a.sc * k, 12 * k, 0, 0, 7); ctx.fill();
-      drawF(a.fx, a.anim, a.animT, a.loop, ax, feet, mir ? !a.flip : a.flip, a.sc, a.flash > 0 ? a.flash / .15 * .6 : 0, null);
-      ctx.globalAlpha = 1; if (a.showHp && !a.leave) hpBar(hbx - a.off * k + a.lead * k, feet, a.hpNow, a.hpMax, '#6bb7ff', '', false, 125);
-    }
+    const drawAlly = a => {
+      if (a.bolt && a.arrive) return;                                                                   // streaking in: only the streak is drawn (overlay)
+      const ax = allyX(a, hbx), ay = feet + a.dy * k, mir = RIGS[a.fx] && RIGS[a.fx].mir; ctx.globalAlpha = a.fade != null ? a.fade : 1;
+      ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ax - (a.x - a.kb) * k, ay, 60 * a.sc * k, 12 * k, 0, 0, 7); ctx.fill();
+      drawF(a.fx, a.anim, a.animT, a.loop, ax, ay, mir ? !a.flip : a.flip, a.sc, a.flash > 0 ? a.flash / .15 * .6 : 0, null);
+      ctx.globalAlpha = 1;
+    };
+    for (const a of Object.values(allies)) if (a.dy <= 0) drawAlly(a);                  // upper allies stand behind the hero
     ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(hbx + hero.x * k, feet, 70 * k, 14 * k, 0, 0, 7); ctx.fill();
     if (heroDef.legacy) {
       const fr = hero.dead ? CHAR.hit : hero.hurtT > 0 ? CHAR.hit : hero.anim === 'run' || hero.anim === 'walk' ? (Math.floor(hero.animT / .14) % 2 ? CHAR.walk_a : CHAR.walk_b) : CHAR.idle;
@@ -247,6 +250,8 @@ const Scene = (() => {
       ctx.save(); ctx.translate(hx, feet); if (hero.flip) ctx.scale(-1, 1); if (hero.dead) ctx.rotate(Math.min(1, hero.deadT / .4) * -1.3);
       ctx.drawImage(fr, -cs / 2, -cs * .97 + bob - hero.y * k, cs, cs); ctx.restore();
     } else drawF(heroDef.spr, hero.anim, hero.animT, hero.loop, hx, feet - hero.y * k, hero.flip, 1, 0, campOv());
+    for (const a of Object.values(allies)) if (a.dy > 0) drawAlly(a);                   // lower allies stand in front of him (but further left)
+    for (const a of Object.values(allies)) if (a.showHp && !a.leave && !(a.bolt && a.arrive)) hpBar(hbx - a.off * k + a.lead * k, feet + a.dy * k, a.hpNow, a.hpMax, '#6bb7ff', '', false, 125);   // bars on top of everyone
     if (camp.on) drawFire(hbx);                                                         // camping: fire in front of the sitting hero
     for (const g of gone) { const gx = (g.wx - camX) * k; if (gx < -400 * k || gx > W + 500 * k) continue;
       ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(gx, feet, 72 * g.sc * k, 14 * k, 0, 0, 7); ctx.fill(); drawF(g.fx, g.anim, g.animT, g.loop, gx, feet, g.flip, g.sc, 0, null); }
@@ -276,7 +281,7 @@ const Scene = (() => {
     for (const p of projs) drawProj(p);
     // floating numbers / texts
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-    const at = who => { const a = allyOf(who), mn = minionOf(who); return who === 'hero' ? [hbx, hTop()] : mn ? [ebx + mn.off * k, Rig.top(mn.fx) * mn.sc] : a ? [allyX(a, hbx), Rig.top(a.fx) * a.sc] : enemy ? [ebx, eTop(enemy)] : [W * ENEMY_X, 200]; };
+    const at = who => { const a = allyOf(who), mn = minionOf(who); return who === 'hero' ? [hbx, hTop()] : mn ? [ebx + mn.off * k, Rig.top(mn.fx) * mn.sc] : a ? [allyX(a, hbx), Rig.top(a.fx) * a.sc - a.dy] : enemy ? [ebx, eTop(enemy)] : [W * ENEMY_X, 200]; };
     for (const f of floats) {
       const [fx, top] = at(f.who), fy = feet - (top + 20) * k - f.t * 80 * k + f.dy * k;
       ctx.globalAlpha = Math.min(1, 2.2 - f.t * 2); ctx.font = `${Math.round((f.big ? 62 : 48) * k)}px KF, sans-serif`;
@@ -289,11 +294,11 @@ const Scene = (() => {
   // cutscene effects (Step 3.10d-2): the bolt streak, dust puffs, a white flash and the black bars
   function overlay(hbx, feet) {
     for (const a of Object.values(allies)) if (a.bolt && a.arrive) {                       // the streak: a bright line racing in at her feet height
-      const ax = allyX(a, hbx), y = feet - 70 * k, x0 = Math.max(-20, ax - 900 * k), g = ctx.createLinearGradient(x0, 0, ax, 0);
+      const ax = allyX(a, hbx), y = feet + a.dy * k - 70 * k, x0 = Math.max(-20, ax - 900 * k), g = ctx.createLinearGradient(x0, 0, ax, 0);
       g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(255,255,255,.95)'); ctx.fillStyle = g;
       for (const [dy, th] of [[0, 16], [-26, 5], [24, 5], [-44, 3], [42, 3]]) ctx.fillRect(x0, y + dy * k - th * k / 2, ax - x0, th * k);
     }
-    for (const p of puffs) { const a = allies[p.slot]; if (!a) continue; const u = p.t / .8, x = allyX(a, hbx) + (p.dx + p.vx * p.t) * k, y = feet - (p.dy + 50 * u) * k;
+    for (const p of puffs) { const a = allies[p.slot]; if (!a) continue; const u = p.t / .8, x = allyX(a, hbx) + (p.dx + p.vx * p.t) * k, y = feet + a.dy * k - (p.dy + 50 * u) * k;
       ctx.globalAlpha = Math.max(0, .75 * (1 - u)); ctx.fillStyle = '#e6d8bd'; ctx.beginPath(); ctx.arc(x, y, p.r * (1 + 1.4 * u) * k, 0, 7); ctx.fill(); }
     ctx.globalAlpha = 1;
     if (feather) {                                                                          // Step 3.10d-3: a white feather drifts down onto a fence post (the 'ignored' ending)
@@ -454,9 +459,10 @@ const Scene = (() => {
       if (enemy) { camX = enemy.wx - ENEMY_X * VIEW; vel = 0; apprStop = null; if (appr) { const r = appr; appr = null; r(); } } },
     clearEnemy() { enemy = null; gone = []; minions = {}; raiders = []; feather = null; puffs.length = 0; bars = barsT = 0; flashA = 0; apprStop = null; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
     // ---- allies (Step 3.10a). d = { fx, sc, off, hp, max, arrive }: arrive = run in from the left (resolves when in place), else just appears
-    addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { bolt: !!d.bolt, fade: null, slot, fx: d.fx, sc: d.sc || 1, off: d.off || 160, seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
+    addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { bolt: !!d.bolt, fade: null, slot, fx: d.fx, sc: d.sc || 1, off: laneOff(slot), dy: laneDy(slot), seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
         showHp: true, hpNow: d.hp, hpMax: d.max });
       return mkPromise(res => { if (d.arrive) { a.lead = d.bolt ? -1700 : -700; a.arrive = res; } else res(); }); },
+    laneOff,                                                                                  // how far left of the hero a slot stands (the enemy runs this far past him to reach an ally)
     allyHp(slot, hp, max) { const a = allies[slot]; if (a) { a.hpNow = hp; if (max) a.hpMax = max; } },
     allyDown(slot) { const a = allies[slot]; if (a) { a.act = null; a.down = true; a.downT = 0; a.x = 0; } },
     allyUp(slot) { const a = allies[slot]; if (a) { a.down = false; a.hurtT = 0; } },

@@ -11,7 +11,7 @@ const T = {
   OFFLINE_EVENT_SEC: 300,  // ...and every N seconds while the app is closed
   OFFLINE_CAP_H: 8,        // resting while the app is closed counts up to N hours
   TURN_MS: 420,            // pause between turns in a fight
-  DEF_K: 60,               // damage reduction = DEF / (DEF + DEF_K)
+  DEF_K: 60, K_ARC: 1.5,               // damage reduction = DEF / (DEF + DEF_K)
   GROUND_IDLE: .62, GROUND_RUN: .47,
   ARC_DAYS: [[3, 6], [5, 10], [6, 12]],   // arc length is random (min..max days, inclusive), rolled per run, per arc (index = stage); looped arcs reuse it
   // what a '?' node turns out to be (weights). quiet = nothing happens. Guardrails per day are in planDay().
@@ -44,31 +44,47 @@ S = S || { coins: 0, junk: 0, arc: 0, run: null, t: Date.now() };
 if (S.hunger == null) S.hunger = S.run && S.run.hunger != null ? S.run.hunger : 100;
 if (S.hp == null) S.hp = S.run && S.run.hp != null ? S.run.hp : null;   // null = full (set in showStats)
 S.bag = S.bag || [];
+if (S.eqUp == null) S.eqUp = true;          // Equip tab: true = the My Equipment panel is pulled up (stats hidden)
 S.up = S.up || {};
 const hero = () => HEROES.find(h => h.id === S.hero) || HEROES[0];       // the selected hero (Equip tab)
+const abMin = hid => { const h = HEROES.find(x => x.id === hid); return h && h.abStart != null ? h.abStart : 1; };      // the rank a hero starts with: the first three own rank 1; a new hero starts at rank 0 (rank 0 does nothing) and buys rank 1 cheaply
 const upOf = (hid, key) => {                    // b = levels bought, u = levels switched on (DEF: u = Physical side, m = Magical side)
-  const o = ((S.up[hid] || {})[key]) || (key === 'ab' ? { b: 1, u: 1 } : { b: 0, u: 0 });
+  const o = ((S.up[hid] || {})[key]) || (key === 'ab' ? { b: abMin(hid), u: abMin(hid) } : { b: 0, u: 0 });
   return key === 'def' ? { b: o.b, u: o.u, m: o.m == null ? o.u : o.m } : o;      // old saves have no m: it starts equal to u
 };
 const upLocked = () => !!run;                    // Step 3.8b: while a run is active (adventuring OR resting) you can buy, but not switch levels off/on
+const kNow = () => T.DEF_K * Math.pow(T.K_ARC, S.arc || 0);             // K of the arc being played: x1.5 per arc (enemy DEF grows with it)
+const coreCap = () => 10 * ((S.arc || 0) + 1);                             // core levels you may own: 10 per arc (clearing an arc opens the next 10)
+function defLv(base, L, grow) {                                            // DEF of a hero with L levels in the current arc's K: the ratio r = DEF/K ends each arc at (1 + r) x grow - 1 and moves in equal steps per level
+  let r = base / T.DEF_K; for (let a = 0; a < Math.floor(L / 10); a++) r = (1 + r) * grow - 1;
+  const rem = L % 10; if (rem) r += ((1 + r) * grow - 1 - r) * rem / 10; return r * kNow();
+}
 function heroBase(h = hero()) {                 // base stats + Upgrade tab (core % of this hero's base, then its specials)
-  const p = Object.assign({}, HERO_BASE, h.base);
+  const p = Object.assign({}, HERO_BASE, (ROLES[h.role] || {}).base, h.base);
   for (const k in UP_CORE) { const c = UP_CORE[k], o = upOf(h.id, k);
-    if (c.hybrid) { p.def *= 1 + c.per * o.u; p.mdef *= 1 + c.per * o.m; } else p[c.stat] *= 1 + c.per * o.u; }        // DEF is % of base and hybrid: Physical and Magical have their own switched-on levels
-  if (h.atkDef) { const a = upOf(h.id, 'atk').u; p.def += h.atkDef * a; p.mdef += h.atkDef * a; }          // Blade Warden: ATK upgrades also give hybrid DEF
+    if (c.hybrid) { const g = h.defGrow || 1.08; p.def = defLv(p.def, o.u, g); p.mdef = defLv(p.mdef, o.m, g); } else { p[c.stat] *= 1 + c.per * o.u; if (c.stat === 'atk') p.mp *= 1 + c.per * o.u; } }        // the ATK upgrade also raises Magic Power (the attack stat of magical heroes); DEF follows defLv (hybrid: Physical and Magical have their own switched-on levels)
   for (const k of h.sp || []) UP_SPECIAL[k].f(p, upOf(h.id, k).u);
-  if (h.ab) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5
+  if (h.ab && upOf(h.id, 'ab').u > 0) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5
   return p;
 }
 // every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
+const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense', ['crit', 'critDmg', 'ppen', 'mpen', 'combo', 'steal', 'vamp']], ['Defense', ['dodge', 'block', 'dr', 'resil']], ['Hero', ['opening', 'lastStand', 'swChance']]];
 function statSheet(b, h) {                      // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
-  const pc = x => Math.round(x * 1000) / 10 + '%', rows = [['HP', b.maxhp], ['ATK', Math.round(b.atk * 10) / 10], ['DEF', r1(b.def)], ['MDEF', r1(b.mdef)], ['Crit', pc(b.crit)], ['Crit dmg', pc(b.critDmg)], ['Pierce', pc(b.pen)], ['Dodge', pc(b.dodge)]];
-  const SP = { opening: ['Opening', b.opening], combo: ['Combo', b.combo], block: ['Block', b.block], lastStand: ['Last Stand', b.lastStand], secondWind: ['2nd Wind', b.swChance] };
-  for (const k of (h && h.sp) || []) if (SP[k]) rows.push([SP[k][0], pc(SP[k][1])]);
-  return rows.map(([n, v]) => `<span class="${v === 0 || v === '0%' ? 'z' : ''}">${n}<b>${v}</b></span>`).join('');
+  const pc = x => Math.round(x * 1000) / 10 + '%', fm = { n: x => Math.round(x), r: x => Math.round(x * 10) / 10, p: pc };
+  const by = {}; for (const s of STATS) if (s.basic || (h && (h.sp || []).some(k => k === s.spk))) by[s.k] = s;      // every basic stat (even at 0) + the hero's own special stats
+  return STAT_GROUPS.map(([g, keys]) => { const l = keys.filter(k => by[k]); return l.length ? `<i class="sg">${g}</i>` + l.map(k => { const v = fm[by[k].f](b[k] || 0); return `<span data-k="${k}" data-v="${v}" class="${v === 0 || v === '0%' ? 'z' : ''}">${by[k].n}<b>${v}</b></span>`; }).join('') : ''; }).join('');
 }
-// Iron Resolve (Step 3.10d): the ATK bonus = k per DEF point above `from` (higher of Physical / Magical, incl. this fight's stacks), never more than `cap`
-const resolveAtk = (p, st) => p.resolve ? Math.min(p.resolve.cap, p.resolve.k * Math.max(0, Math.max(p.def, p.mdef) + st.resolve * p.resolve.def - p.resolve.from)) : 0;
+// Iron Resolve (Step 4c-4): the ATK bonus = 1% per DEF point (Physical + Magical, incl. this fight's stacks of % DEF), never more than 50%
+const resolveAtk = (p, st) => p.resolve ? Math.min(p.resolve.cap, p.resolve.per * (p.def + p.mdef) * (1 + st.resolve * p.resolve.def)) : 0;
+// tap a stat on any stat sheet: a speech bubble (pointing at the stat) with what it is; tap it again or elsewhere to close
+document.addEventListener('click', e => {
+  const old = document.querySelector('.stip'), sp = e.target.closest && e.target.closest('.statsheet span[data-k]'), same = old && sp && old.dataset.k === sp.dataset.k && old.parentElement === sp.parentElement;
+  if (old) old.remove(); if (!sp || same) return;
+  const s = STATS.find(x => x.k === sp.dataset.k), box = sp.parentElement; if (!s) return;
+  const tip = document.createElement('div'); tip.className = 'stip'; tip.dataset.k = s.k; tip.innerHTML = `<b>${s.n}</b> <em>${sp.dataset.v}</em><br>${s.d}`; box.appendChild(tip);
+  const cx = sp.offsetLeft + sp.offsetWidth / 2, left = Math.max(0, Math.min(cx - tip.offsetWidth / 2, box.clientWidth - tip.offsetWidth)), above = sp.offsetTop > box.clientHeight / 2;
+  tip.style.left = left + 'px'; tip.style.top = (above ? sp.offsetTop - tip.offsetHeight - 9 : sp.offsetTop + sp.offsetHeight + 9) + 'px'; tip.style.setProperty('--ax', (cx - left) + 'px'); if (above) tip.classList.add('up');
+});
 let resetting = false;
 function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
@@ -86,7 +102,7 @@ function stats() {
     }
     p.mdef = q.def;
   }
-  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); return p;      // dodge is capped at 55%
+  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); p.dr = Math.min(.8, p.dr); p.resil = Math.min(.8, p.resil); return p;      // dodge is capped at 55%
 }
 const heal = (amt, p = stats()) => { S.hp = Math.min(p.maxhp, S.hp + amt); };
 
@@ -110,6 +126,7 @@ function drawTrack() {
 }
 const r1 = x => Math.round(x * 10) / 10;
 function showStats() {
+  if (typeof updateCardsBtn === 'function') updateCardsBtn();
   const p = stats(), r = run;
   if (S.hp == null) S.hp = p.maxhp; S.hp = Math.min(S.hp, p.maxhp);          // HP carries over between runs (capped at the current max)
   const hp = Math.max(0, Math.ceil(S.hp));
@@ -122,7 +139,7 @@ function showStats() {
   $('rHunger').style.width = hu + '%'; $('rHunger').classList.toggle('empty', hu <= 0);
   $('rCoins').textContent = r ? r.coins : 0; $('rJunk').textContent = r ? r.junk : 0;
   $('hunger').style.width = hu + '%'; $('coins').textContent = S.coins; $('junk').textContent = S.junk;
-  $('stats').innerHTML = statSheet(heroBase(), hero());
+  $('stats').innerHTML = statSheet(heroBase(), hero()); if (typeof layoutInv === 'function') layoutInv();
 }
 function log(text, cls) {
   const p = document.createElement('p'); p.textContent = text; if (cls) p.className = cls;
@@ -194,22 +211,24 @@ function makeEnemy(key, kind) {
   const d = ENEMIES[key], a = S.arc, day = run.day, el = kind === 'elite', tr = 1 + .8 * tier(a);
   const hm = (1 + .1 * (day - 1)) * (el ? 1.5 : 1) * tr, am = (1 + .06 * (day - 1)) * (el ? 1.25 : 1) * tr;
   return { name: (el ? 'Big ' : '') + (d.name || key[0].toUpperCase() + key.slice(1)), fx: d.fx, elite: el, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
-    atk: d.atk * am, def: (d.def || 0) * tr, mdef: (d.mdef == null ? d.def || 0 : d.mdef) * tr, dtype: d.dtype || 'phys', combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr * T.XP_MUL), coin: d.coin * (el ? 2 : 1) * tr * (1 + T.COIN_ARC * (a % STAGES.length)),
+    atk: d.atk * am, def: (d.def || 0) * tr * kNow() / T.DEF_K, mdef: (d.mdef == null ? d.def || 0 : d.mdef) * tr * kNow() / T.DEF_K, dtype: d.dtype || 'phys', combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr * T.XP_MUL), coin: d.coin * (el ? 2 : 1) * tr * (1 + T.COIN_ARC * (a % STAGES.length)),
     intro: (el ? 'A big one! ' : '') + pick(d.intro), boss: false };
 }
 function makeBoss() {
   const b = stage(S.arc).boss, tr = 1 + .8 * tier(S.arc);
-  return { name: b.name, fx: b.fx, sc: b.sc, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr, mdef: (b.mdef == null ? b.def || 0 : b.mdef) * tr, dtype: b.dtype || 'phys', combo: b.combo || 0, abil: b.abil || null,
+  return { name: b.name, fx: b.fx, sc: b.sc, hp: Math.round(b.hp * tr), maxhp: Math.round(b.hp * tr), atk: b.atk * tr, def: (b.def || 0) * tr * kNow() / T.DEF_K, mdef: (b.mdef == null ? b.def || 0 : b.mdef) * tr * kNow() / T.DEF_K, dtype: b.dtype || 'phys', combo: b.combo || 0, abil: b.abil || null,
     xp: Math.round(b.xp * tr * T.XP_MUL), coin: b.coin * tr, intro: b.name + ' blocks the road!', boss: true };
 }
-const reduce = (atk, def, pen) => { const d = Math.max(0, def * (1 - pen)); return atk * (1 - d / (d + T.DEF_K)); };
+const reduce = (atk, def, pen) => { const d = Math.max(0, def * (1 - pen)); return atk * (1 - d / (d + kNow())); };
 // damage type: 'phys' is cut by Physical DEF, 'mag' by Magical DEF, 'hyb' (hybrid) is half and half
+const penOf = (p, type) => type === 'mag' ? p.mpen : type === 'hyb' ? (p.ppen + p.mpen) / 2 : p.ppen;      // Physical / Magic Penetration
 const reduceT = (atk, pd, md, type, pen) => type === 'mag' ? reduce(atk, md, pen) : type === 'hyb' ? (reduce(atk, pd, pen) + reduce(atk, md, pen)) / 2 : reduce(atk, pd, pen);
 const DMG_COL = { phys: '#ff6b6b', mag: '#b57bff', hyb: '#e58bd8' };
 
 async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step / Parry): no shot count, no combo, no extras
   if (DBG.win) { DBG.win = false; e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
-  let atk = (p.sbash ? Math.max(p.def, p.mdef) : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = p.pen, miss = false, copy = 0;      // Shield Bash: DEF is the attack stat; Archmage: x0.5
+  let atk = (p.atype === 'mag' ? p.mp : p.atype === 'hyb' ? p.atk + p.mp : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = penOf(p, p.atype), miss = false, copy = 0;      // Archmage: x0.5
+  if (p.sbash) atk += (.1 + .1 * p.sbash) * (p.def + p.mdef);       // Shield Bash: 20/30/40% of EACH defense (Physical and Magical) is added to ATK (total 40/60/80% of the two)
   atk *= 1 + resolveAtk(p, st);      // Iron Resolve (Blade Warden): DEF above 8 becomes ATK, capped
   if (free) atk *= free.mul;
   else {
@@ -249,7 +268,7 @@ const SK_COL = { spark: '#ffe14d', frost: '#8fd8ff', fireball: '#ff8a3d', venom:
 const SKS = p => Object.keys(p.sk || {}).map(id => [id, SK_ALL[id]]).filter(([, d]) => d && d.trig);     // castable skills (passives like Echo have no trigger)
 const cdEff = (d, p) => Math.max(1, Math.round((d.trig.cd + (p.echo ? 1 : 0)) * (p.cdMul || 1)));         // Echo +1, Overclock x0.5
 async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (no crit) on the first living minion or the boss (or all of them), then burn/poison, slow, stun, heal, shield
-  const d = SK_ALL[id], lv = p.sk[id], col = SK_COL[id] || '#c58bff', ign = Math.min(.95, (d.ign || 0) + (p.arcPen || 0));
+  const d = SK_ALL[id], lv = p.sk[id], col = SK_COL[id] || '#c58bff', ign = Math.min(.95, (d.ign || 0) + (p.arcPen || 0) + penOf(p, d.type || 'mag'));
   let m = 1 + (d.up == null ? .2 : d.up) * (lv - 1); if (SK_FIRE.has(id) && p.fireUp) m *= 1 + p.fireUp; if (p.skillMul) m *= p.skillMul;
   if (p.castCost) { S.hp = Math.max(1, S.hp - S.hp * p.castCost); showStats(); }                            // Overclock: each cast costs HP
   Scene.float(d.n + '!', col, 'hero'); GSFX('magic'); await wait(220);
@@ -261,7 +280,7 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
       if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
       Scene.float(dm, col, tid);
       if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
-      if (d.drain) { heal(dm * d.drain, p); showStats(); }
+      if (d.drain || p.vamp) { heal(dm * ((d.drain || 0) + (p.vamp || 0)), p); showStats(); }      // Spellvamp (stat) + the skill's own drain
     }
     if (i < (d.times || 1) - 1) await wait(130);
   }
@@ -317,7 +336,7 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
     }
     await avoidTrig(e, p, st);
     return; }
-  const raw = src.atk * (src.mul || 1) * (st.slowLeft > 0 ? 1 - st.slowK : 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? st.resolve * p.resolve.def : 0; let dmg = reduceT(raw, p.def + rd, p.mdef + rd, et, 0) * p.dmgTaken;      // rd = Iron Resolve stacks of hybrid DEF
+  const raw = src.atk * (src.mul || 1) * (st.slowLeft > 0 ? 1 - st.slowK : 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? 1 + st.resolve * p.resolve.def : 1; let dmg = reduceT(raw, p.def * rd, p.mdef * rd, et, 0) * p.dmgTaken * (1 - p.dr);      // rd = Iron Resolve stacks (% of his DEF); p.dr = Damage Reduction
   if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
   const blocked = Math.random() < p.block; if (blocked) dmg *= .5;                         // Block (Blade Warden special)
   if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
@@ -345,7 +364,7 @@ async function allyAttack(t, a) {          // an ally's normal hit: its ATK agai
 }
 async function enemyAttackAlly(e, a, src, who) {     // the enemy (or a minion) runs to the ally (past the hero) and hits it
   src = src || e; who = who || 'enemy';
-  await sc(Scene.attack(who, a.def.off));
+  await sc(Scene.attack(who, Scene.laneOff(a.slot)));
   const et = src.dtype || 'phys', dmg = Math.max(1, Math.round(reduceT(src.atk * (src.mul || 1) * rnd(.9, 1.1), a.df, a.mdf, et, 0)));
   a.hp = Math.max(0, a.hp - dmg); Scene.allyHp(a.slot, a.hp, a.max); Scene.hurt('ally' + a.slot, dmg > a.max * .15); Scene.float('-' + dmg, DMG_COL[et], 'ally' + a.slot); GSFX('hurt');
   if (a.hp <= 0) { a.down = true; await wait(250); Scene.allyDown(a.slot); Scene.float('Down!', '#ff9f9f', 'ally' + a.slot); log(`${a.def.name} is knocked down!`, 'warn'); }
@@ -475,22 +494,32 @@ function wpick(list, w) {                                                       
   const tot = list.reduce((s, c) => s + w(c), 0); let r = Math.random() * tot;
   const i = list.findIndex(c => (r -= w(c)) < 0); return list.splice(i < 0 ? 0 : i, 1)[0];
 }
+const LEG_PITY = .6, LEG_GUARANTEE = 6;                                            // [placeholder, unmeasured] Legendary pity strength per missed offer; after this many misses the next offer is forced to contain one
 function buildOffer(mythicOnly) {
   if (mythicOnly) return CARDS_ALL.filter(c => c.slot === 'mythic' && cardOk(c)).sort(() => Math.random() - .5).slice(0, 3);
   const pity = run.pity || 0, luck = 1 + (run.luck || 0);                         // hidden: pity grows each offer without a Rare+; luck has no source yet
   const pool = CARDS_ALL.filter(c => c.slot !== 'mythic' && cardOk(c));
   const types = ['skill', 'unique', 'stat'].filter(t => pool.some(c => c.slot === t)), allFull = types.every(slotFull);
-  const rw = r => RARITY[r].w * (RANK[r] >= 1 ? (1 + .25 * pity) * luck : 1);     // [placeholder] pity +25% Rare+ weight per miss
-  const wt = c => rw(c.r) * (allFull ? 1 : slotFull(c.slot) ? .5 : 1.6);          // types with free slots show more, full ones less (all full = equal)
+  const lp = run.lpity || 0;                                                      // Legendary pity: offers in a row without a Legendary
+  const rw = r => RARITY[r].w * (RANK[r] >= 1 ? (1 + .25 * pity) * luck : 1) * (r === 'legendary' ? 1 + LEG_PITY * lp : 1);     // [placeholder] Rare+ pity +25% per miss; Legendary pity +60% per miss
+  const wt = c => allFull ? 1 : slotFull(c.slot) ? .5 : 1.6;                       // types with free slots show more, full ones less (all full = equal)
+  const pickCard = forceLeg => {                                                   // rarity first (so the number of cards in a rarity does not change its odds), then a card of that rarity
+    let rs = ['common', 'rare', 'epic', 'legendary'].filter(r => pool.some(c => c.r === r)); if (!rs.length) return null;
+    if (forceLeg && rs.includes('legendary')) rs = ['legendary'];
+    const r = wpick(rs.map(x => ({ r: x })), o => rw(o.r)).r, own = pool.filter(c => c.r === r);
+    return pool.splice(pool.indexOf(wpick(own, wt)), 1)[0];
+  };
   let up = null;
   const nOwned = CARDS_ALL.filter(c => c.slot !== 'mythic' && owned(c.id)).length, ups = ['common', 'rare', 'epic', 'legendary'].filter(u => upTargets(u).length);
   if (ups.length && Math.random() < Math.min(.45, .04 * nOwned + (['skill', 'unique', 'stat'].some(slotFull) ? .12 : 0))) {   // [placeholder] more often as you own more / a type fills
     const u = wpick(ups.map(r => ({ r })), c => rw(c.r)).r;
     up = { id: 'up_' + u, n: 'Upgrade', r: u, type: 'upgrade', d: 'Choose one of your cards to level up. Stronger rarity upgrades more levels.' };
   }
-  const out = []; while (out.length < (up ? 2 : 3) && pool.length) out.push(wpick(pool, wt));
+  const out = [], forceLeg = lp >= LEG_GUARANTEE && !(up && up.r === 'legendary');            // soft guarantee after LEG_GUARANTEE offers without a Legendary
+  while (out.length < (up ? 2 : 3) && pool.length) { const c = pickCard(forceLeg && !out.length); if (!c) break; out.push(c); }
   if (up) out.splice(Math.floor(Math.random() * (out.length + 1)), 0, up);
   run.pity = out.some(c => RANK[c.r] >= 1) ? 0 : pity + 1;
+  run.lpity = out.some(c => c.r === 'legendary') ? 0 : lp + 1;
   return out;
 }
 const CICON = {
@@ -542,13 +571,26 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
     showOffer();
   });
 }
-function renderOwned() {                        // the "your cards" list in the pause menu
-  const el = $('pauseCards'); if (!el || !run) return;
-  el.innerHTML = '<b>' + slotBar() + '</b>' + ['skill', 'unique', 'stat', 'mythic'].map(s => {
-    const l = slotCards(s).map(c => `<span style="color:${RARITY[c.r].color}">${c.n}${c.max > 1 ? ' ' + ROMAN[owned(c.id)] : ''}</span>`).join(', ');
-    return l ? `<div>${TYPE_NAME[s]}: ${l}</div>` : '';
+// ---- the Cards window (button under the backpack): Stat | Unique | Skill columns, Mythic underneath. Cards past a type's slot count (debug) get a dashed border and the header turns red.
+const bySlotRank = (a, b) => RANK[b.r] - RANK[a.r] || a.n.localeCompare(b.n);
+const cardTip = c => `<b>${c.n}</b> · ${RARITY[c.r].name} ${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${c.d}`;
+function updateCardsBtn() { $('cardsN').textContent = run ? CARDS_ALL.filter(c => owned(c.id)).length : 0; }
+function renderCards() {
+  const cols = $('cardsCols'), my = $('cardsMyth'); $('cardsInfo').textContent = 'Tap a card to read it.';
+  if (!run) { cols.innerHTML = ''; my.innerHTML = ''; $('cardsNote').textContent = 'Start a run to collect cards. They only last for one run.'; return; }
+  $('cardsNote').textContent = 'Cards last for this run only.';
+  const tile = (c, extra) => `<button class="ccard${extra ? ' extra' : ''}" data-id="${c.id}" style="--rc:${RARITY[c.r].color}"><b>${c.n}</b><i>${RARITY[c.r].name}${c.max > 1 ? ' · ' + ROMAN[owned(c.id)] : ''}</i><i class="tl">${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}</i></button>`;
+  cols.innerHTML = [['stat', 'Stats'], ['unique', 'Unique'], ['skill', 'Skills']].map(([s, nm]) => {
+    const l = slotCards(s).sort(bySlotRank), mx = slotMax(s);
+    return `<div class="ccol"><h4 class="${l.length > mx ? 'over' : ''}">${nm} ${l.length}/${mx}</h4>${l.map((c, i) => tile(c, i >= mx)).join('') || '<div class="none">empty</div>'}</div>`;
   }).join('');
+  my.innerHTML = slotCards('mythic').map(c => tile(c)).join('');
+  $('cardsOv').querySelectorAll('.ccard').forEach(b => b.onclick = () => {
+    $('cardsOv').querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); $('cardsInfo').innerHTML = cardTip(CARD_BY_ID[b.dataset.id]);
+  });
 }
+$('cardsBtn').onclick = () => { renderCards(); $('cardsOv').classList.add('on'); SFX('open_001'); };      // a window like the backpack: the run is not paused
+$('cardsClose').onclick = () => { $('cardsOv').classList.remove('on'); SFX('close_001'); };
 
 // ---------- events ----------
 const TRAVELERS = [
@@ -805,7 +847,7 @@ $('start').onclick = startOrContinue;
 $('next').onclick = nextStep;
 $('rest').onclick = rest;
 $('swapWarn').checked = !S.noSwapWarn; $('swapWarn').onchange = e => { S.noSwapWarn = !e.target.checked; save(); };
-function setPause(on) { if (mode !== 'run') return; paused = on; Scene.setPaused(on); $('pauseOv').classList.toggle('on', on); if (on) renderOwned(); SFX(on ? 'open_001' : 'close_001'); }
+function setPause(on) { if (mode !== 'run') return; paused = on; Scene.setPaused(on); $('pauseOv').classList.toggle('on', on); SFX(on ? 'open_001' : 'close_001'); }
 $('pauseBtn').onclick = () => setPause(!paused);
 $('resume').onclick = () => setPause(false);
 $('abandon').onclick = async () => {
@@ -815,35 +857,68 @@ $('abandon').onclick = async () => {
 };
 
 // ---------- hero select (Equip tab: < and > swap the hero between runs) ----------
-function applyHero() { const h = hero(); Scene.setHero(h); $('heroName').textContent = h.name; $('heroInfo').textContent = h.info; showStats(); }
+// ---------- Equip tab: the My Equipment panel is a drawer over the stats. Hold its title bar (~0.2 s), then drag up (stats hidden) or down (stats shown); it snaps and remembers (S.eqUp) ----------
+let invRange = { up: 0, down: 0 };
+function layoutInv() {
+  const pg = $('p-equip'), inv = $('inv'); if (!pg.offsetHeight) return;
+  const up = $('hero').offsetHeight, em = parseFloat(getComputedStyle(inv).fontSize) || 16, st = $('stats');
+  invRange = { up, down: Math.max(up, Math.min(st.offsetTop + st.offsetHeight + 8, pg.clientHeight - 9 * em)) };
+  inv.style.top = (S.eqUp ? invRange.up : invRange.down) + 'px';
+}
+(function () {
+  const inv = $('inv'), hd = $('invHandle'); let d = null;
+  hd.addEventListener('contextmenu', e => e.preventDefault());
+  hd.addEventListener('pointerdown', e => {
+    d = { y0: e.clientY, top0: inv.offsetTop, on: false };
+    d.t = setTimeout(() => { if (!d) return; d.on = true; inv.classList.add('drag'); try { hd.setPointerCapture(e.pointerId); } catch (x) {} if (navigator.vibrate) navigator.vibrate(15); }, 200);
+  });
+  hd.addEventListener('pointermove', e => {
+    if (!d) return;
+    if (!d.on) { if (Math.abs(e.clientY - d.y0) > 10) { clearTimeout(d.t); d = null; } return; }      // moved before the hold finished: ignore (it was a scroll or a slip)
+    e.preventDefault(); inv.style.top = Math.max(invRange.up, Math.min(invRange.down, d.top0 + e.clientY - d.y0)) + 'px';
+  });
+  const end = e => {
+    if (!d) return; clearTimeout(d.t); const was = d; d = null; inv.classList.remove('drag'); if (!was.on) return;
+    const dy = e.clientY - was.y0; S.eqUp = Math.abs(dy) > 25 ? dy < 0 : S.eqUp;      // a clear drag goes that way, a tiny one stays
+    layoutInv(); SFX('click_001'); save();
+  };
+  hd.addEventListener('pointerup', end); hd.addEventListener('pointercancel', end);
+  document.querySelector('.tab[data-p="equip"]').addEventListener('click', () => requestAnimationFrame(layoutInv));
+  window.addEventListener('resize', () => requestAnimationFrame(layoutInv));
+})();
+const heroLine = h => (ROLES[h.role] ? ROLES[h.role].n + ' · ' : '') + h.info;
+function applyHero() { const h = hero(); Scene.setHero(h); $('heroName').textContent = h.name; $('heroInfo').textContent = heroLine(h); showStats(); }
 function swapHero(d) {
-  if (run) { $('heroInfo').textContent = 'Heroes can only be swapped between runs.'; SFX('back_001'); setTimeout(() => $('heroInfo').textContent = hero().info, 2200); return; }
+  if (run) { $('heroInfo').textContent = 'Heroes can only be swapped between runs.'; SFX('back_001'); setTimeout(() => $('heroInfo').textContent = heroLine(hero()), 2200); return; }
   S.hero = HEROES[(HEROES.indexOf(hero()) + d + HEROES.length) % HEROES.length].id; save(); applyHero(); SFX('click_001');
 }
 // ---------- Upgrade tab ----------
 let upHero = null;                               // the hero shown on the Upgrade tab (any hero, no need to swap)
+const atkLabel = h => { const t = heroBase(h).atype; return t === 'mag' ? 'Magic Power' : t === 'hyb' ? 'Attack (Phys + Magic)' : 'Physical Attack'; };      // the ATK upgrade is named after the hero's attack type
 const upCost = (kind, b) => Math.round(UP_COST[kind].base * Math.pow(UP_COST[kind].grow, b - (UP_COST[kind].off || 0)));
 function defRows(h) {                           // DEF is a hybrid bundle: one Buy for both sides, but Physical and Magical each get their own - / +
-  const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('core', o.b), atMax = o.b >= def.max, b = heroBase(h), lk = upLocked();
-  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>+${Math.round(def.per * o[f] * 100)}% (total ${r1(tot)})</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
+  const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('core', o.b), atMax = o.b >= coreCap(), b = heroBase(h), lk = upLocked();
+  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>total ${uv(r1(tot))}</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
     <button class="ub" data-k="def" data-f="${f}" data-a="-1" ${lk || o[f] <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="def" data-f="${f}" data-a="1" ${lk || o[f] >= o.b ? 'disabled' : ''}>+</button></div>`;
-  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>+${Math.round(def.per * 100)}% of base Physical and Magical DEF per level bought</small><small>${o.b} bought · max ${def.max}</small></div>
+  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>each level raises Physical and Magical DEF; a tank gains more per arc. K (what DEF is measured against) grows every arc</small><small>${o.b} bought · max ${coreCap()} now (+10 per arc cleared)</small></div>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="def" data-kind="core" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`
     + side('Physical DEF', 'u', b.def) + side('Magical DEF', 'm', b.mdef);
 }
 function upRow(h, key, kind, def) {
   if (key === 'def') return defRows(h);
-  const o = upOf(h.id, key), cost = upCost(kind, o.b), atMax = o.b >= def.max, lk = upLocked();
-  const desc = kind === 'core' ? (o.u ? `+${Math.round(def.per * o.u * 100)}% ${def.name} (${def.stat === 'maxhp' ? Math.round(heroBase(h).maxhp) : (Math.round(heroBase(h)[def.stat] * 10) / 10)})` : `+${def.per * 100}% of base per level`) : def.d(o.u);
-  return `<div class="uprow"><div class="un"><b>${def.name}</b><small>${desc}</small><small>Lv ${o.u} / ${o.b} bought · max ${def.max}</small></div>
+  const o = upOf(h.id, key), cost = upCost(kind, o.b), mx = kind === 'core' ? coreCap() : def.max, atMax = o.b >= mx, lk = upLocked();
+  const nm = key === 'atk' ? atkLabel(h) : def.name, sk = key === 'atk' && heroBase(h).atype === 'mag' ? 'mp' : def.stat, tot = sk === 'maxhp' ? Math.round(heroBase(h).maxhp) : (Math.round(heroBase(h)[sk] * 10) / 10);
+  const desc = kind === 'core' ? `${uv('+' + Math.round(def.per * o.u * 100) + '%')} ${nm} (${tot})` + (o.u ? '' : ` · +${Math.round(def.per * 100)}% of base per level`) : def.d(o.u);
+  const full = kind !== 'core' && o.u >= def.max;
+  return `<div class="uprow"><div class="un${full ? ' max' : ''}"><b>${nm}</b><small>${desc}${full ? ' <span class="maxtag">MAX</span>' : ''}</small><small>Lv ${o.u} / ${o.b} bought · max ${mx}</small></div>
     <button class="ub" data-k="${key}" data-a="-1" ${lk || o.u <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="${key}" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="${key}" data-kind="${kind}" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
 }
 function abRow(h) {
   const def = UP_ABILITY[h.ab], o = upOf(h.id, 'ab'), cost = upCost('ab', o.b), atMax = o.b >= def.max, lk = upLocked();
-  return `<div class="uprow"><div class="un"><b>${def.name}</b><small>${def.d(o.u)}</small>` + (o.u < def.max ? `<small>Next rank: ${def.d(o.u + 1)}</small>` : '') +
+  return `<div class="uprow"><div class="un${o.u >= def.max ? ' max' : ''}"><b>${def.name}</b><small>${o.u ? def.d(o.u) : 'Not learned yet.'}${o.u >= def.max ? ' <span class="maxtag">MAX</span>' : ''}</small>` +
     `<small>Rank ${o.u} / ${o.b} bought · max ${def.max}</small></div>
-    <button class="ub" data-k="ab" data-a="-1" ${lk || o.u <= 1 ? 'disabled' : ''}>−</button><button class="ub" data-k="ab" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
+    <button class="ub" data-k="ab" data-a="-1" ${lk || o.u <= abMin(h.id) ? 'disabled' : ''}>−</button><button class="ub" data-k="ab" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="ab" data-kind="ab" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
 }
 function renderUp() {
@@ -855,12 +930,12 @@ function renderUp() {
   $('upAb').innerHTML = h.ab ? abRow(h) : '<p class="upnote">This hero has no ability.</p>';
   $('p-upgrade').querySelectorAll('.ub').forEach(b => b.onclick = () => {
     if (upLocked()) return;                                          // switching levels is locked during a run (buying is not)
-    const k = b.dataset.k, f = b.dataset.f || 'u', o = upOf(h.id, k), v = o[f] + +b.dataset.a; if (v < (k === 'ab' ? 1 : 0) || v > o.b) return;
+    const k = b.dataset.k, f = b.dataset.f || 'u', o = upOf(h.id, k), v = o[f] + +b.dataset.a; if (v < (k === 'ab' ? abMin(h.id) : 0) || v > o.b) return;
     S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = Object.assign({}, o, { [f]: v }); SFX('click_001'); save(); showStats(); renderUp();
   });
   $('p-upgrade').querySelectorAll('.ubuy').forEach(b => b.onclick = () => {
     const k = b.dataset.k, o = upOf(h.id, k), def = b.dataset.kind === 'core' ? UP_CORE[k] : b.dataset.kind === 'ab' ? UP_ABILITY[h.ab] : UP_SPECIAL[k], cost = upCost(b.dataset.kind, o.b);
-    if (o.b >= def.max || S.coins < cost) return;
+    if (o.b >= (b.dataset.kind === 'core' ? coreCap() : def.max) || S.coins < cost) return;
     const on = x => x + (upLocked() || x === o.b ? 1 : 0);          // a new level is switched on if all were on, and always when bought during a run (you can't switch it yourself then)
     spend(cost); S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = k === 'def' ? { b: o.b + 1, u: on(o.u), m: on(o.m) } : { b: o.b + 1, u: on(o.u) };
     GSFX('coin'); save(); showStats(); renderUp();
@@ -904,6 +979,8 @@ const DEBUG = [
   ['+1 Level', true, async () => { setBusy(true); try { await gainXp(xpNeed(run.lv) - run.xp); } catch (e) { if (e !== 'abort') throw e; } finally { setBusy(false); } }],
   ['Pick a card…', true, () => { showDebugCards(); return 'stay'; }],
   ['Meet / place…', true, () => { showDebugRoles(); return 'stay'; }],
+  ['Max all heroes', false, () => { S.up = {}; for (const h of HEROES) { const c = coreCap(), u = S.up[h.id] = { hp: { b: c, u: c }, atk: { b: c, u: c }, def: { b: c, u: c, m: c } }; for (const k of h.sp || []) u[k] = { b: UP_SPECIAL[k].max, u: UP_SPECIAL[k].max }; if (h.ab) u.ab = { b: UP_ABILITY[h.ab].max, u: UP_ABILITY[h.ab].max }; } renderUp(); log('[debug] Every hero is maxed (core up to this arc\'s cap).', 'muted'); }],
+  ['Reset all hero levels', false, () => { S.up = {}; renderUp(); log('[debug] Every hero is back to level 0.', 'muted'); }],
   ['Full HP', true, () => { S.hp = stats().maxhp; }],
   ['Full hunger', false, () => { S.hunger = 100; }],
   ['Empty hunger', false, () => { S.hunger = 0; }],
@@ -932,13 +1009,15 @@ function openDebug() {
 function closeDebug() { $('dbgOv').classList.remove('on'); paused = dbgWasPaused; Scene.setPaused(paused); }
 function showDebugCards() {                      // every card (80), forced into the run: ignores slots. * = effect not built yet
   const box = $('dbgCards');
-  box.innerHTML = CARDS_ALL.map(c => `<button data-id="${c.id}" style="--rc:${RARITY[c.r].color}">${c.live ? '' : '* '}${c.n} <b>${owned(c.id) ? ROMAN[owned(c.id)] : ''}</b></button>`).join('');
+  const TO = { skill: 0, unique: 1, stat: 2 }, list = CARDS_ALL.slice().sort((a, b) => RANK[a.r] - RANK[b.r] || (TO[a.type] ?? 3) - (TO[b.type] ?? 3) || a.n.localeCompare(b.n));
+  box.innerHTML = list.map((c, i) => (i && list[i - 1].r === c.r ? '' : `<div class="dh" style="color:${RARITY[c.r].color}">${RARITY[c.r].name}</div>`) +
+    `<button data-id="${c.id}" style="--rc:${RARITY[c.r].color}">${c.live ? '' : '* '}${c.n} <b>${owned(c.id) ? ROMAN[owned(c.id)] : ''}</b><em>${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}</em></button>`).join('');
   box.classList.add('on');
   box.querySelectorAll('button').forEach(b => b.onclick = () => {
     const c = CARD_BY_ID[b.dataset.id];
     if (owned(c.id) >= c.max) { b.style.opacity = .4; return; }
     run.cards[c.id] = owned(c.id) + 1; b.querySelector('b').textContent = ROMAN[run.cards[c.id]];
-    log('[debug] Learned ' + c.n + '.', 'muted'); showStats(); drawTrack(); save();
+    log('[debug] Learned ' + c.n + '.', 'muted'); showStats(); drawTrack(); save(); updateCardsBtn();
   });
 }
 async function debugEncounter(kind, id) {            // force one encounter from the debug menu
