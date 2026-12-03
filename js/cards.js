@@ -19,7 +19,7 @@ const CARD_POOL = [
   { id:'lucky',   n:'Lucky Pouch',    r:'common', kind:'adventure', max:3, d:'+15% coins',       f:p => p.coinMul *= 1.15 },
   // rare: simple effects
   { id:'combo',   n:'Combo Training', r:'rare', kind:'trigger', max:3, d:'+15% combo chance (hit again)', f:p => p.combo += .15 },
-  { id:'leech',   n:'Leech',          r:'rare', kind:'trigger', max:3, d:'Heal 5% of damage dealt',      f:p => p.steal += .05 },
+  { id:'leech',   n:'Leech',          r:'rare', kind:'trigger', max:3, d:'Heal 3% of damage dealt',      f:p => p.steal += .03 },
   { id:'pierce',  n:'Penetration',    r:'common', kind:'stat',  max:2, d:'Ignore 35% of enemy Physical DEF',      f:p => p.ppen += .35 },
   { id:'snack',   n:'Victory Snack',  r:'rare', kind:'trigger', max:3, d:'Heal 6% max HP after each win', f:p => p.killHeal += .06 },
   { id:'scrap',   n:'Scavenger',      r:'rare', kind:'adventure', max:2, d:'+30% chance of scrap from fights', f:p => p.junkChance += .3 },
@@ -37,12 +37,12 @@ const CARD_POOL = [
   { id:'glass',   n:'Glass Cannon',   r:'mythic', kind:'mythic', max:1, d:'+140% ATK, but -30% max HP',             f:p => { p.atk *= 2.4; p.maxhp *= .7; } },
   { id:'bulwark', n:'Bulwark',        r:'mythic', kind:'mythic', max:1, d:'Hybrid DEF x5, but -10% ATK',                 f:p => { p.def *= 5; p.atk *= .9; } },
   { id:'endless', n:'Endless Combo',  r:'mythic', kind:'mythic', max:1, d:'+50% combo, combos never stop chaining, but -10% ATK', f:p => { p.combo += .5; p.comboMax = 99; p.atk *= .9; } },
-  { id:'vamp',    n:'Vampire',        r:'mythic', kind:'mythic', max:1, d:'Heal 20% of damage dealt, but -20% max HP', f:p => { p.steal += .2; p.maxhp *= .8; } },
+  { id:'vamp',    n:'Vampire',        r:'mythic', kind:'mythic', max:1, d:'Heal 8% of damage dealt, but -20% max HP', f:p => { p.steal += .08; p.maxhp *= .8; } },
 ];
 // Damage Reduction (dr) and Resilience (resil) stack MULTIPLICATIVELY (diminishing returns): every source calls stackDR / stackRes; stats() caps each at 80%.
 const stackDR = (p, x) => { p.dr = 1 - (1 - (p.dr || 0)) * (1 - x); }, stackRes = (p, x) => { p.resil = 1 - (1 - (p.resil || 0)) * (1 - x); };
-const HERO_BASE = { threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:1.8, combo:0, comboMax:1, ppen:0, mpen:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
-  ironSkin:0, berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.4, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false,
+const HERO_BASE = { threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:2.0, chpen:0, combo:0, comboMax:1, ppen:0, mpen:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
+  ironSkin:0, berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.5, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false,
   fresh:0, counterStance:0, momentum:0, execute:0, parry:0, overdrive:0, drain:0 };   // Step 4 prep: unique-card hooks (0 = off)
 
 // ===== Step 4 prep: FIRST SET of new cards (NOT in CARD_POOL, so the game does not offer them yet; the sim measures them) =====
@@ -52,8 +52,8 @@ const HERO_BASE = { threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype
 const SKILLS = {
   spark:    { n:'Spark',          r:'common',    trig:{atk:3}, mul:.5,            fx:'lightning/zap-hit',      d:'Every 3rd attack: lightning for 50% ATK' },
   frost:    { n:'Frost Shard',    r:'common',    trig:{cd:3},  mul:.4, slow:{k:.06, n:2}, fx:'ice/ice-lance', d:'Every 3 rounds: ice for 40% ATK, enemy ATK -6% for 2 rounds' },
-  fireball: { n:'Fireball',       r:'rare',      trig:{atk:3}, mul:.7, dot:{mul:.10, n:2}, fx:'moves/fireball-throw', d:'Every 3rd attack: fire for 70% ATK, then burns' },
-  venom:    { n:'Venom Bloom',    r:'rare',      trig:{cd:3},  dot:{mul:.38, n:3}, fx:'nature/poison-cloud',    d:'Every 3 rounds: poison, 38% ATK per round for 3 rounds' },
+  fireball: { n:'Fireball',       r:'rare',      trig:{atk:3}, mul:.7, dot:{pct:.015, n:3}, fx:'moves/fireball-throw', d:'Every 3rd attack: fire for 70% ATK, then burns for 1.5% of its max HP per round (3 rounds, stacks up to 5)' },
+  venom:    { n:'Venom Bloom',    r:'rare',      trig:{cd:3},  dot:{pct:.01, n:4}, fx:'nature/poison-cloud',    d:'Every 3 rounds: poison, 1% of its max HP per round for 4 rounds (stacks up to 5)' },
   meteor:   { n:'Meteor',         r:'epic',      trig:{cd:5},  mul:1.6, stun:1,    fx:'fire/meteor',            d:'Every 5 rounds: 160% ATK fire, the enemy loses its next turn' },
   drain:    { n:'Soul Drain',     r:'epic',      trig:{crit:1}, mul:.5, drain:1,   fx:'shadow/soul-drain',      d:'On a crit: shadow for 50% ATK, healing what it deals' },
   barrage:  { n:'Arcane Barrage', r:'legendary', trig:{atk:2}, mul:.34, times:4,   fx:'arcane/arcane-missiles', d:'Every 2nd attack: 4 missiles for 34% ATK each' },

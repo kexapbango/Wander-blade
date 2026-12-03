@@ -88,36 +88,45 @@ const UP_CORE = {
 };
 // specials: each hero has 3 (HEROES[].sp). f(p, lv) adds lv levels to the stats; d(lv) describes the total
 const UP_SPECIAL = {
-  critDmg:    { name: 'Crit Damage',  max: 15, f: (p, l) => p.critDmg += .05 * l,  d: l => `${uv('+' + 5 * l + '%')} crit damage` },
-  pierce:     { name: 'Penetration',  max: 15, f: (p, l) => p.ppen += .02 * l,     d: l => `ignores ${uv(2 * l + '%')} of enemy Physical DEF` },      // (internal key stays 'pierce' so saves keep working)
-  opening:    { name: 'Opening Shot', max: 15, f: (p, l) => p.opening += .04 * l,  d: l => `${uv('+' + 4 * l + '%')} damage on the first shot of a fight` },
-  combo:      { name: 'Combo',        max: 15, f: (p, l) => p.combo += .015 * l,   d: l => `${uv('+' + 1.5 * l + '%')} combo chance` },
-  crit:       { name: 'Crit',         max: 15, f: (p, l) => p.crit += .01 * l,     d: l => `${uv('+' + l + '%')} crit chance` },
-  dodge:      { name: 'Evasion',      max: 15, f: (p, l) => p.dodge += .01 * l,    d: l => `${uv('+' + l + '%')} evasion chance` },      // (internal key stays 'dodge'; the floating text in a fight is still 'Dodge!')
-  block:      { name: 'Block',        max: 15, f: (p, l) => p.block += .01 * l,    d: l => `${uv(l + '%')} chance to halve a hit` },
+  critDmg:    { name: 'Crit Damage',  max: 10, f: (p, l) => p.critDmg += .05 * l,  d: l => `${uv('+' + 5 * l + '%')} crit damage` },
+  pierce:     { name: 'Penetration',  max: 10, f: (p, l) => { p.ppen += .02 * l; p.chpen += .03 * l; }, d: l => `ignores ${uv(2 * l + '%')} of enemy Physical DEF (${uv(5 * l + '%')} on charged arrows)` },      // (internal key stays 'pierce' so saves keep working)
+  opening:    { name: 'Opening Shot', max: 10, f: (p, l) => p.opening += .10 * l,  d: l => `${uv('+' + 10 * l + '%')} damage on the first shot of a fight` },
+  combo:      { name: 'Combo',        max: 10, f: (p, l) => p.combo += .03 * l,    d: l => `${uv('+' + 3 * l + '%')} combo chance` },
+  crit:       { name: 'Crit',         max: 10, f: (p, l) => p.crit += .015 * l,    d: l => `${uv('+' + 1.5 * l + '%')} crit chance` },
+  dodge:      { name: 'Evasion',      max: 10, f: (p, l) => p.dodge += .025 * l,   d: l => `${uv('+' + 2.5 * l + '%')} evasion chance` },      // (internal key stays 'dodge'; the floating text in a fight is still 'Dodge!')
+  block:      { name: 'Block',        max: 10, f: (p, l) => p.block += .03 * l,    d: l => `${uv('+' + 3 * l + '%')} chance to halve a hit` },
   lastStand:  { name: 'Last Stand',   max: 10, f: (p, l) => p.lastStand += .02 * l, d: l => `${uv('-' + 2 * l + '%')} damage taken below 50% HP` },
-  secondWind: { name: 'Second Wind',  max: 10, f: (p, l) => { if (l) p.swChance = .10 + .02 * l; }, d: l => l ? `${uv(10 + 2 * l + '%')} chance when hit to heal 40% of the raw hit` : 'when hit, a chance to heal 40% of the raw hit (blocked hits count)' },
+  secondWind: { name: 'Second Wind',  max: 10, f: (p, l) => { if (l) p.swChance = .10 + .03 * l; }, d: l => l ? `${uv(10 + 3 * l + '%')} chance when hit or on a dodge to heal 50% of the raw hit` : 'when hit (or on a dodge), a chance to heal 50% of the raw hit (blocked hits count)' },
 };
 
 // hero abilities (Character special): passive triggers, rank 1 owned from the start, up to 5 ranks. f(p, r) writes the rank's numbers into the stats
 const UP_ABILITY = {
-  eagleEye: { name: 'Eagle Eye', max: 5, f: (p, r) => p.eagle = { n: r >= 5 ? 2 : 3, mul: .15 * (r - 1) },
-    d: r => `every ${uv(r >= 5 ? '2nd' : '3rd')} shot is a charged arrow that always crits` + (r > 1 ? `, ${uv('+' + 15 * (r - 1) + '%')} damage` : '') },
-  shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { knives: 1 + (r >> 1), mul: .5 + .1 * (r - 1) }; p.dodge += .02 * r; },
-    d: r => `${uv('+' + 2 * r + '%')} evasion; after a dodge, counter with ${uv(1 + (r >> 1))} free ${r >> 1 ? 'knives' : 'knife'} at ${uv(50 + 10 * (r - 1) + '%')} ATK each` },
+  eagleEye: { name: 'Eagle Eye', max: 5, f: (p, r) => p.eagle = { n: r >= 5 ? 2 : 3, mul: .10 * (r - 1) },
+    d: r => `every ${uv(r >= 5 ? '2nd' : '3rd')} shot is a charged arrow that always crits` + (r > 1 ? `, ${uv('+' + 10 * (r - 1) + '%')} damage` : '') },
+  shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { lo: r >= 3 ? 2 : 1, hi: 2 + (r >> 1), mul: .45 + .10 * (r - 1) }; },
+    d: r => `after every dodge, counter with ${uv((r >= 3 ? 2 : 1) + '-' + (2 + (r >> 1)))} free knives at ${uv(45 + 10 * (r - 1) + '%')} ATK each` },
   // Step 4c-4 rework: every DEF point (Physical and Magical counted separately, incl. this fight's stacks) gives +1% ATK, always capped at +50% (the rank no longer changes the cap).
   // The rank only makes each hit taken give more DEF: a stack = +(5 + rank)% of his own Physical and Magical DEF, up to 5 + rank/2 stacks.
-  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { def: .05 + .01 * r, per: .01, max: 5 + (r >> 1), cap: .5 },
-    d: r => `each hit taken (blocked too) gives ${uv('+' + (5 + r) + '%')} of your Physical and Magical DEF this fight, up to ${uv(5 + (r >> 1))} stacks. Every DEF point (Physical and Magical counted separately) gives +1% ATK, up to +50%` },
+  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { def: .05 + .01 * r, per: .01, max: 5 + (r >> 1), cap: .5, bonus: r >= 5 ? .1 : 0 },
+    d: r => `each hit taken (blocked too) gives ${uv('+' + (5 + r) + '%')} of your Physical and Magical DEF this fight, up to ${uv(5 + (r >> 1))} stacks. Every DEF point (Physical and Magical counted separately) gives +1% ATK, up to +50%` + (r >= 5 ? `. ${uv('Rank 5')}: also adds 10% of your Physical and Magical DEF as bonus damage` : '') + `. Dodges also build stacks` },
 };
 
 // ---------- Roles (Step 4d-1): the AVERAGE stats of a kind of hero. HERO base = HERO_BASE (cards.js) < ROLES[role].base < HEROES[].base, so a hero only lists where it differs from its role.
 // shield = may use a shield (gear plan, section 10C); the gear rules themselves still live per hero. Fighter / Mage / Support have no hero yet: placeholder templates, NOT balanced.
+// Arc skills (Step 4c-5): permanent picks, one equipped at a time, each with variants chosen in the Skills tab (locked during an adventure). built:false = data only, effect comes later.
+const ARCSK = {
+  meadow: { n: 'Meadow Companion', arc: 1, built: false, d: 'A companion travels with you for the whole adventure: a decoy with lots of HP and high threat, no revive. Costs 10% more hunger.',
+    vars: [{ n: 'Healer', d: 'He does not attack. He heals himself 2% each round and heals you 2.5% of your max HP after a fight.' }, { n: 'Caster', d: 'He does not attack. Each round he casts one of your card skills at 50% power (a 20% basic hit if you have none).' }] },
+  ward:   { n: 'Verdant Ward', arc: 1, d: 'Nature shields and mends you in every fight.',
+    vars: [{ n: 'Shield & mend', d: '15% max HP shield at the start of a fight, and heal 2% max HP every round.' }, { n: 'Bastion', d: '25% max HP shield at the start of a fight, no healing.' }, { n: 'Regrowth', d: 'No shield. Heal 4% max HP every round, 6% while under half HP.' }] },
+  mark:   { n: "Raider's Mark", arc: 1, d: 'Every 4th round you land a heavy mark strike (no DEF ignore).',
+    vars: [{ n: 'Steady', d: '200% ATK, can crit.' }, { n: 'Brutal', d: '300% ATK, cannot crit.' }] },
+};
 const ROLES = {
-  tank:     { n: 'Tank',     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 10, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
+  tank:     { n: 'Tank',     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
   fighter:  { n: 'Fighter',  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
   ranger:   { n: 'Ranger',   shield: false, d: 'Glass cannon: high ATK, low HP and DEF.',                          base: { maxhp: 90, atk: 21, def: 6, mdef: 6, crit: .10 } },
-  assassin: { n: 'Assassin', shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 6.5, mdef: 6.5, crit: .12, combo: .3, comboMax: 3, dodge: .15 } },
+  assassin: { n: 'Assassin', shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 6.5, mdef: 6.5, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
   mage:     { n: 'Mage',     shield: false, d: 'Fights with Magic Power: skills, magic penetration, spellvamp.',    base: { maxhp: 80, atk: 0, mp: 20, def: 4, mdef: 9, crit: .05, atype: 'mag' } },
   support:  { n: 'Support',  shield: false, d: 'Keeps allies and itself up: shields, healing, resilience.',        base: { maxhp: 110, atk: 8, def: 8, mdef: 8, resil: .1, threat: 1.2 } },
 };
@@ -127,7 +136,7 @@ const ROLES = {
 const STATS = [
   { k: 'maxhp',    n: 'HP',          f: 'n', basic: true, d: 'How much damage you can take. HP is permanent between fights; only resting, food and healing restore it.' },
   { k: 'atk',      n: 'Phys ATK',    f: 'r', basic: true, d: 'Physical Attack: the damage of your basic attacks when you attack physically (cut by the enemy Physical DEF). Skills use it for now.' },
-  { k: 'mp',       n: 'Magic Pwr',   f: 'r', basic: true, d: 'Magic Power: the damage of your basic attacks when you attack with magic (cut by the enemy Magical DEF). Only magical heroes have it; cards and skills do not use it yet.' },
+  { k: 'mp',       n: 'Magic Pwr',   f: 'r', basic: true, d: 'Magic Power: the damage of your basic attacks when you attack with magic (cut by the enemy Magical DEF). Only magical heroes have it. Skills use whichever is higher, ATK or Magic Power; cards do not use it yet.' },
   { k: 'def',      n: 'DEF',         f: 'r', basic: true, d: 'Physical DEF: cuts physical damage by DEF / (DEF + K). K grows every arc, so DEF is measured against the arc.' },
   { k: 'mdef',     n: 'MDEF',        f: 'r', basic: true, d: 'Magical DEF: the same, against magical damage.' },
   { k: 'crit',     n: 'Crit',        f: 'p', basic: true, d: 'Chance for an attack to be a critical hit.' },
@@ -148,8 +157,8 @@ const STATS = [
 
 const HEROES = [
   { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:6, mdef:6, crit:.10 }, defGrow:1.08, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
-  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:6.5, mdef:6.5, crit:.12, combo:.3, comboMax:3, dodge:.15 }, defGrow:1.08, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
-  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:10, def:15, mdef:15, threat:2.5, guard:.3 }, defGrow:1.2, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
+  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:6.5, mdef:6.5, crit:.15, combo:.2, comboMax:1, dodge:.15 }, defGrow:1.08, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
+  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:9, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, defGrow:1.2, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 
