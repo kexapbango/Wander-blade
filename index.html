@@ -100,7 +100,8 @@ body.rest #restNote { display:block; }
 #stats { margin:.2em .6em .6em; }
 .statsheet { position:relative; display:grid; grid-template-columns:repeat(3, 1fr); gap:.25em; font-size:.7em; margin:.4em 0 .6em; } .statsheet span[data-k] { cursor:pointer; } .statsheet i.sg { grid-column:1/-1; font-style:normal; font-size:.9em; letter-spacing:.06em; text-transform:uppercase; color:#3a2718; opacity:.75; border-bottom:.1em solid #7b5a3a66; margin-top:.25em; }
 .stip { pointer-events:none; position:absolute; z-index:6; width:78%; padding:.45em .6em; background:#2b1d14; color:#fff1d6; border-radius:.6em; font-size:1.05em; line-height:1.3; white-space:normal; box-shadow:0 .2em .6em #0006; } .stip b { font-weight:bold; } .stip em { font-style:normal; color:#ffd56a; } .stip::before { content:''; position:absolute; top:-.45em; left:calc(var(--ax) - .45em); border:.45em solid transparent; border-top:0; border-bottom-color:#2b1d14; } .stip.up::before { top:auto; bottom:-.45em; border-bottom:0; border-top:.45em solid #2b1d14; border-top-color:#2b1d14; border-bottom-color:transparent; }
-.uv { font-weight:bold; color:#b8460e; } .un.max .uv { color:#b07a00; } .maxtag { display:inline; font-size:.8em; font-weight:bold; color:#fff; background:#b07a00; border-radius:.6em; padding:0 .45em; } .statsheet span { display:flex; justify-content:space-between; gap:.3em; padding:.2em .6em; background:#7b5a3a; color:#fff; border-radius:.7em; white-space:nowrap; } .statsheet span.z { opacity:.5; } .statsheet b { font-weight:normal; }
+.uv { font-weight:bold; color:#b8460e; } .uv.r { color:#c62828 } .uv.m { color:#7b3fb8 } .uv.b { color:#1565c0 } .uv.g { color:#2e7d32 } .uv.y { color:#b07a00 } .un.max .uv { text-shadow:0 0 .45em currentColor; }
+.uprow .ub.qx { width:auto; padding:0 .5em; background:#b07a00; font-size:.85em } .gterm { margin:.45em .3em; text-align:left; line-height:1.3; font-size:.85em } .gterm b.r { color:#c62828 } .gterm b.m { color:#7b3fb8 } .gterm b.b { color:#1565c0 } .gterm b.g { color:#2e7d32 } .gterm b.y { color:#b07a00 } .maxtag { display:inline; font-size:.8em; font-weight:bold; color:#fff; background:#b07a00; border-radius:.6em; padding:0 .45em; } .statsheet span { display:flex; justify-content:space-between; gap:.3em; padding:.2em .6em; background:#7b5a3a; color:#fff; border-radius:.7em; white-space:nowrap; } .statsheet span.z { opacity:.5; } .statsheet b { font-weight:normal; }
 #p-equip { overflow:hidden; } #inv { position:absolute; left:.5em; right:.5em; top:40%; bottom:0; margin:0; display:flex; flex-direction:column; text-align:center; overflow:hidden; transition:top .22s ease; z-index:3; } #inv.drag { transition:none; box-shadow:0 -.3em .8em #0005; } #inv h3 { margin:.1em 0 .4em; font-size:1em; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; } #inv h3::before { content:''; display:block; width:2.6em; height:.3em; margin:.05em auto .3em; border-radius:.3em; background:#7b5a3a88; } #inv.drag h3::before { background:#b8460e; } #inv #grid { flex:1; min-height:0; overflow-y:auto; align-content:start; }
 #grid { display:grid; grid-template-columns:repeat(5,1fr); gap:.4em; } #grid div { aspect-ratio:1; background:#e3cfa5; border:.15em solid #7b5a3a; border-radius:.4em; }
 .arcc { margin:.5em .2em; padding:.5em .6em; border:.12em solid #7b5a3a88; border-radius:.5em; background:#fff3 } .arcc.eq { border-color:#e0a21f; background:#ffe9a044 } .arcc .arcd { font-size:.8em; line-height:1.3; margin:.2em 0 } .arcc .arcv { display:flex; gap:.4em; align-items:flex-start; font-size:.8em; line-height:1.3; margin:.25em 0 } .arcc .cbtn { font-size:.9em; padding:.3em 1em; margin-top:.3em }
@@ -223,7 +224,7 @@ body.cut #p-adv { top:0; }
       <button class="cbtn green" id="next">CONTINUE</button>
       <button class="cbtn grey" id="rest">REST</button>
     </div>
-    <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div class="row"><button class="cbtn green" id="resume">Resume</button></div><label class="swapw"><input type="checkbox" id="swapWarn" checked> Warn before replacing an Epic+ card</label>
+    <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div class="row"><button class="cbtn green" id="resume">Resume</button><button class="cbtn grey gloBtn">Glossary</button></div><label class="swapw"><input type="checkbox" id="swapWarn" checked> Warn before replacing an Epic+ card</label>
       <button class="cbtn red" id="abandon">Abandon run</button></div></div>
     <div class="ov" id="bagOv"><div class="box bag"><h3>Backpack</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
     <div class="ov" id="cardsOv"><div class="box cards"><h3>Your cards</h3><p id="cardsNote"></p><div id="cardsCols"></div><div id="cardsMyth"></div><p id="cardsInfo">Tap a card to read it.</p><div class="row"><button class="cbtn grey" id="cardsClose">Close</button></div></div></div>
@@ -231,11 +232,12 @@ body.cut #p-adv { top:0; }
   </div>
 
   <div class="page" id="p-skills"><div class="panel" id="arcPanel"></div></div>
-  <div class="page" id="p-upgrade"><div class="panel" id="upPanel"><div id="upHead"><button id="upPrev" aria-label="Previous hero"><svg viewBox="0 0 20 20"><path d="M13 3L5 10l8 7z"/></svg></button><b id="upName"></b><button id="upNext" aria-label="Next hero"><svg viewBox="0 0 20 20"><path d="M7 3l8 7-8 7z"/></svg></button></div><p class="upnote"><b>Coins: <span id="upCoins">0</span></b><br>Buy levels with coins. Switch bought levels off and on freely with − and +.</p><p class="upnote" id="upLock" style="display:none;color:#a33"><b>Run in progress:</b> you can still buy levels, but − and + are locked until your run ends (defeat, abandon or arc clear). Resting does not unlock them.</p><div id="upStats" class="statsheet"></div><h4>Core</h4><div id="upCore"></div><h4>Specials</h4><div id="upSpec"></div><h4>Character special</h4><div id="upAb"></div></div></div>
+  <div class="page" id="p-upgrade"><div class="panel" id="upPanel"><div id="upHead"><button id="upPrev" aria-label="Previous hero"><svg viewBox="0 0 20 20"><path d="M13 3L5 10l8 7z"/></svg></button><b id="upName"></b><button id="upNext" aria-label="Next hero"><svg viewBox="0 0 20 20"><path d="M7 3l8 7-8 7z"/></svg></button></div><p class="upnote"><b>Coins: <span id="upCoins">0</span></b> <button class="cbtn grey gloBtn" style="font-size:.75em;padding:.15em .8em">Glossary</button><br>Buy levels with coins. Switch bought levels off and on freely with − and +.</p><p class="upnote" id="upLock" style="display:none;color:#a33"><b>Run in progress:</b> you can still buy levels, but − and + are locked until your run ends (defeat, abandon or arc clear). Resting does not unlock them.</p><div id="upStats" class="statsheet"></div><h4>Core</h4><div id="upCore"></div><h4>Specials</h4><div id="upSpec"></div><h4>Character special</h4><div id="upAb"></div></div></div>
 
   <div class="ov" id="cardOv"><div class="cwrap"><div class="ribbon">Choose a Card</div><p class="csub" id="cardSub"></p><p id="cardSlots"></p><div id="cardList"></div><div class="row"><button class="cbtn grey" id="cardBack">Back</button><button class="cbtn yellow" id="cardSkip">Skip</button></div></div></div>
   <div class="ov" id="dbgOv"><div class="box dbg"><h3>Debug</h3><div class="dgrid" id="dbgBtns"></div><div class="dcards" id="dbgCards"></div><button class="cbtn grey" id="dbgClose">Close</button></div></div>
   <div class="ov" id="arcPickOv"><div class="box cards"><h3>Choose an arc skill</h3><p>A permanent skill from the Meadow Road. Pick one.</p><div id="arcPickList"></div></div></div>
+  <div class="ov" id="gloOv"><div class="box cards"><h3>Glossary</h3><div id="gloList"></div><div class="row"><button class="cbtn grey" id="gloClose">Close</button></div></div></div>
   <div class="ov" id="msgOv"><div class="box"><h3 id="mTitle"></h3><p id="mMsg"></p><div class="row"><button class="cbtn green" id="mOk">OK</button></div></div></div>
   <div id="tabs">
     <button class="tab" data-p="shop"><svg viewBox="0 0 32 32"><path d="M3 11l3-7h20l3 7v3H3z"/><rect x="5" y="16" width="22" height="12" rx="1"/></svg>Shop</button>
@@ -245,15 +247,15 @@ body.cut #p-adv { top:0; }
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '4c5a';  /* bump on every release: cache-busts scripts and assets */</script>
-<script src="js/data.js?v=4c5a"></script>
-<script src="js/cards.js?v=4c5a"></script>
-<script src="js/rig.js?v=4c5a"></script>
-<script src="js/rigs_heroes.js?v=4c5a"></script>
-<script src="js/rigs_creatures.js?v=4c5a"></script>
-<script src="js/scene.js?v=4c5a"></script>
-<script src="js/app.js?v=4c5a"></script>
-<script src="js/adventure.js?v=4c5a"></script>
-<script src="js/encounters.js?v=4c5a"></script>
+<script>const VER = '4d5';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=4d5"></script>
+<script src="js/cards.js?v=4d5"></script>
+<script src="js/rig.js?v=4d5"></script>
+<script src="js/rigs_heroes.js?v=4d5"></script>
+<script src="js/rigs_creatures.js?v=4d5"></script>
+<script src="js/scene.js?v=4d5"></script>
+<script src="js/app.js?v=4d5"></script>
+<script src="js/adventure.js?v=4d5"></script>
+<script src="js/encounters.js?v=4d5"></script>
 </body>
 </html>

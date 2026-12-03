@@ -1,9 +1,42 @@
 # Wanderblade — Handoff for the next AI
 
 You are continuing an existing project. Read this whole file before touching code.
-**Current build: Step 4c-5a** (`VER = '4c5a'`). Read section 14 first (14.5 is the newest plan and decisions). **Next: 4c-5b Meadow Companion, then 4c-6 Boss Challenge, Arc 2, and last the experimental speed system.** Wait for the user's **GO** before starting any step; "don't start yet" means discuss only. The user does NOT want balance sims or tests run for now: build, syntax-check, quick functional check, tune after they play.
+**Current build: Step 4d-5 docs cleanup** (`VER = '4d5'`). Read section 0 first: it is the CURRENT state. Where an older section disagrees with section 0 or section 14, section 0 / 14 win (old numbers are history). **Next, in order: 4c-5b1 (Meadow Companion logic: carried through the adventure, fights with threat and the two variants, rests/Continue healing, hunger cost, max 2 allies + hiding cards that would add a 3rd), 4c-5b2 (the companion walking on the street + enemy side mirrors the ally lanes), 4c-6 Boss Challenge, Arc 2 (enemy crowd control; may also bring fights with more than one enemy), speed system last (own step, behind a switch). Gear (Step 5) and the balance sim rebuild come much later: the user decides when.** Wait for the user's **GO** before starting any step; "don't start yet" means discuss only. The user does NOT want balance sims or tests run for now: build, syntax-check, quick functional check, tune after they play.
 
 This file is organized by topic (how the game works NOW), not by step history. Built plans are gone; only what still matters is kept. Labels used: [CONFIRMED] user decided, [LEANING] user preferred but may change, [OPEN] undecided, [IDEA] / (DRAFT) Claude's suggestion the user has not accepted.
+
+---
+
+## 0. CURRENT STATE (read this first; built up to step 4d-4b + docs cleanup)
+
+**Rules for descriptions (user):** say only what the thing does; never repeat its name; no development words ("for now", "not built yet"), no formulas/caps/stacking details (those go in the Glossary, `GLOSSARY` in data.js, opened from the Upgrade tab and the pause menu). Only the stat area was cleaned so far; TODO: clean unnecessary wording in the rest of the game. Anything using both defenses, attacks or penetrations is called "hybrid". Highlight colours: red attack/damage, purple magic, blue defense, green health/healing, gold crit/luck (`uv(x, cat)`, `uvR/M/B/G/Y`).
+
+**Hero roles (`ROLES` in data.js; stats merge `HERO_BASE < role base < hero base`):**
+| Role | HP | ATK | DEF/MDEF | Other |
+|---|---|---|---|---|
+| Tank | 145 | 9 | 15/15 | block 10%, threat 2.5, guard .3 |
+| Fighter | 125 | 14 | 11/11 | crit 5%, block 5%, threat 2, guard .15 |
+| Ranger | 90 | 21 | 6/6 | crit 10% |
+| Assassin | 105 | 11 | 6.5/6.5 | crit 15%, combo 20% (max 1), evasion 15% |
+| Mage | 80 | 0 (Magic Power 20) | 4/9 | crit 5%, magical |
+| Support | 110 | 8 | 8/8 | resilience 10%, threat 1.2 |
+Base for everyone: crit damage 200%. Heroes: Forest Archer (ranger; specials Crit Damage / Penetration / Opening Shot; ability Eagle Eye), Knife Scout (assassin; Combo / Crit / Evasion; Shadow Step), Blade Warden (tank, DEF growth 1.2; Block / Last Stand / Second Wind; Iron Resolve). New heroes start at 0 on everything (rank 0 does nothing).
+
+**Core upgrades (per hero, `UP_CORE`):** HP +10% and ATK +12% of the hero's base per level (ATK also scales Magic Power); DEF per level via `defLv` (grow 1.08, Warden 1.2) against `K = 60 x 1.5^arc`; only `coreCap() = 10 x (arc + 1)` levels can be owned. Costs: core 15 x 1.10^n, special 30 x 1.12^n, ability ranks 1-5 = 50 / 100 / 200 / 400 / 800.
+
+**Specials (all max 10 levels; old saves clamped):** Crit Damage +5% (250% total for the Archer); Penetration ignores +2% DEF per level, +3% more on charged arrows (20% / 50% at max); Opening Shot +10% (100%); Combo +3% (Scout 20% + 30% = 50%); Crit +1.5% (Scout 15% + 15% = 30%); Evasion +2.5% (Scout 15% to 40%); Block +3% (Warden 10% to 40%); Last Stand -2% damage below 50% HP; Second Wind 10% + 3% per level chance (40%) to heal 50% of the hit, also on dodges.
+
+**Character specials (ranks 0-5, shown with a "Rank 5:" line):** Eagle Eye: +10% damage per rank (50%), every 3rd shot is a charged always-crit arrow, every 2nd at rank 5. Shadow Step: after every dodge, 1-2 knives (2-4 at rank 5) at 45% (rank 1) to 85% (rank 5) ATK each. Iron Resolve: each hit taken or dodged adds rank% hybrid DEF this fight, up to 10 stacks (50% at rank 5); every DEF point adds 1% ATK up to +50%; rank 5 adds 10% of hybrid DEF as bonus damage.
+
+**Stat rules:** `STATS` registry (data.js) drives the stat sheet and tap bubbles (DEF/MDEF show live reduction through `t`). Caps: evasion 55%, Damage Reduction 80%, Resilience 80% (multiplicative stacking via `stackDR/stackRes`), lifesteal 10%, spellvamp 10%. Magic Power is the attack of magical heroes; skills and arc skills use `max(ATK, Magic Power)`. True damage, boss resistance to burn/poison and DR-bypass cards are planned only.
+
+**Fight systems:** burn/poison = stacks of % enemy MAX HP per round (cap 5, half on bosses, cut by Magic DEF, Magic Pen applies, no crit). Crowd control on the hero: Stun (skip your turn; Resilience can resist), Frozen (skip, ignores Resilience), Suppress (no skills for n rounds, ignores Resilience); bosses use `abil.cc = {type, every, n}` (none yet). Debug menu: stun/freeze/suppress me, grant/reset arc skills, max/reset all heroes.
+
+**Arc skills (4c-5a):** `ARCSK`, save `S.asks = {own, eq, v}`; Skills tab to equip one and pick a variant, locked while `S.run`; first Arc 1 clear opens a pick of 1. Built: Verdant Ward (15% shield + 2% heal per round / 25% shield only / 4% heal per round, 6% under half HP) and Raider's Mark (every 4th round 200% ATK can crit / 300% cannot crit). NOT built: Meadow Companion (spec in 14.6).
+
+**Decided but not built:** max 3 units per side counting the hero / main enemy (so 2 allies, boss + 2 minions); cards that would add a 3rd ally are hidden; the enemy side mirrors the ally lanes. Speed system (14.6, last, own step). Boss Challenge (14.3).
+
+**Known stale on purpose:** `tools/balance_sim.js` is OUTDATED (rebuild it after gear is added; the user decides when). Sections 4.5, 4.8, 9, 10, 12, 14.1-14.5 are history where they differ from this section.
 
 ---
 
@@ -117,6 +150,7 @@ This file is organized by topic (how the game works NOW), not by step history. B
 - **Fight pace** (headless, noisy): Arc 1 normal fight, turns base/mid/max: Archer 3.5/2.4/1.6, Scout 5.0/2.9/1.6 (7.4/5.2/3.4 hero attacks), Warden 5.0/3.7/2.8. Each animated attack takes ~0.33-0.41 s to land plus waits (`TURN_MS` 420 twice per turn, 200 ms before each combo hit, 180-250 ms around counter knives). `node tools/balance_sim.js` prints a FIGHT LENGTH section.
 
 ### 4.5 Heroes, upgrades, economy
+**(HISTORY in parts: hero/upgrade numbers are in section 0)**
 - **Upgrades are PER HERO** (not shared). `S.up[heroId] = { hp/atk/def/<special>: {b: bought, u: switched on}, ab: {b,u} }`; `def` also has `m` (Magical levels on; old saves without `m` use `m = u`). `heroBase(h)` applies core, then specials; cards stack on top (card stats are run-only).
 - **Core (4c-4):** HP +10% and ATK +12% of THAT hero's base per level; **only 10 levels per arc** (`coreCap() = 10 x (S.arc + 1)`, clearing an arc opens 10 more; old saves above the cap keep their levels but cannot buy). DEF is not a flat percent: `defLv(base, L, defGrow)` in adventure.js, see section 14. Physical and Magical keep their own - / + sub-rows. **Specials** max 15 (Warden lastStand 10): crit +1%/level, pierce +2%, combo +1.5%, crit damage +5%, dodge +1%. **Ability** ranks 1-5.
 - Buying a level switches it on if all levels were on; − / + switch bought levels off/on for free, never refund. **Upgrade lock `upLocked() = !!run`:** during a run you can still BUY (auto on) but all − / + are disabled, with a red note. UI: `#upPanel`, hero picker `<` `>` (`upHero`), `upOf, upCost, upRow, renderUp, abRow`.
@@ -142,6 +176,7 @@ This file is organized by topic (how the game works NOW), not by step history. B
 - Hero stats and cards are placeholders until Step 4.
 
 ### 4.8 Current balance (`node tools/balance_sim.js 1500`; cards NOT included)
+**(OUTDATED: measured with old numbers; the sim must be rebuilt after gear)**
 Builds: base (core 0, specials 0, ability 1) / mid (10, 6, 3) / max (25, 15, 5). Includes an ALLY section with a team model. **Caveat: the early-game / Arc 1 boss numbers were measured with the OLD DEF values; the %-DEF switch and Iron Resolve revamp were never re-simmed.**
 - **Solo:** base heroes can't beat any boss. Mid builds beat the Arc 1 boss only partly now (see below) and nothing mid beats the Arc 2 boss. Max builds beat the Arc 1 boss 100% and the Arc 2 boss (Archer 100%, Scout 98%, Warden 100%); whole Arc 2 from max with a full heal: Archer 97%, Scout 94%, Warden 81%; the Arc 3 boss is out of reach (Scout max 7% whole arc, 21% boss only).
 - **Arc 1 boss (260/13 + heavy + enrage + minions without DEF), 800 runs, no cards, mid build solo -> with the Valkyrie (75% ATK):** Archer 31% -> 57%, Scout 72% -> 92%, Warden 100% -> 100%. At her 100% ATK: Archer 71%, Scout 95%; at 50% ATK: Archer 39%. Max builds win always; base builds can't win (with her 0-1%). She goes down often with Archer/Scout at base (34-45%), sometimes at mid (6-13%), almost never with the Warden. Arc 1 elite d5: base heroes 63/59/77% solo -> 99/94/100% with her. The Valkyrie is a gift for mid+ builds.
@@ -327,6 +362,7 @@ He is the embodiment of death who wants everything dead; a scholar of endings; c
 ---
 
 ## 12. Roadmap (each step waits for the user's GO)
+**(SUPERSEDED: the current order is in the header and section 0)**
 
 **Done:** 3.10a-d (allies, boss abilities, minions, Valkyrie story), fix pass, DEF %-switch, Iron Resolve revamp, 4a-1 (card sim + retune), 4a-2 (draft data), 4a-3 (unique pass + nerf).
 
@@ -395,6 +431,7 @@ Arc skill content, the Echo Bell and the Boss Challenge are Step 4 / Arc 3, not 
 - **Lore for the unlock (older idea, undecided):** the Echo Bell from an Arc 3 event; the user now unlocks it after the first Arc 1 clear instead.
 
 ### 14.4 Roadmap (superseded by 14.5)
+**(SUPERSEDED)**
 See 14.5.
 
 ### 14.5 Step 4d-1 (built) and the plan that follows (user decisions)
@@ -402,7 +439,7 @@ See 14.5.
 - `ROLES` in data.js (tank, fighter, ranger, assassin, mage, support): base = `HERO_BASE` < `ROLES[role].base` < `HEROES[].base`. Archer = ranger, Scout = assassin, Warden = tank (his crit is now 0 from the role). Fighter (balanced, may hold a shield, "basically the old Warden"), Mage and Support are unbalanced placeholder templates with no hero yet. Gear permissions stay per hero (10C); the role only carries a `shield` default. The Equip tab shows "Role · style".
 - `STATS` registry in data.js (HP, Phys ATK, Magic Pwr, DEF, MDEF, Crit, Crit dmg, Phys Pen, Magic Pen, Evasion, Block, Combo, Lifesteal, Spellvamp, Resilience as BASIC stats every hero shows, even at 0; Opening / Last Stand / 2nd Wind only for heroes with that special; each has the `d` description the tap-bubble will use). `statSheet` reads it.
 - New stats at zero: `mp` (Magic Power = the ATTACK stat of magical heroes: a hero with `atype:'mag'` attacks with MP instead of ATK, cut by Magical DEF; `atype:'hyb'` uses ATK + MP as a placeholder; the ATK core upgrade also scales MP; cards and skills do NOT use it, skills still use ATK), `mpen`, `ppen` (the old `pen`; use `penOf(p, type)`; skills use `mpen`), `vamp` (Spellvamp, heals that share of skill damage, plus the skill's own `drain`), `resil` (stored only, NOT wired until 4d-3). `steal` (Lifesteal) already existed. Internal names are `ppen` / `mpen` because `p` is the stats object. The Piercing card is now named Penetration; the special `pierce` is named Penetration but its internal key stays `pierce` (saves); `dodge` is labelled Evasion (internal key `dodge`, the floating fight text stays "Dodge!").
-- Ability rank 0: `HEROES[].abStart` (default 1: the first three heroes own rank 1 free). A new hero uses `abStart: 0`; rank 0 does nothing; rank 1 then costs 50 coins (`upCost('ab', 0)`). New heroes start at 0 for EVERYTHING (core, specials, ability) so they must be unlocked cheaply; the coin unlock itself belongs to the Shop step.
+- Ability rank 0: `HEROES[].abStart` (default 0 since 4d-4a). A new hero uses `abStart: 0`; rank 0 does nothing; rank 1 then costs 50 coins (`upCost('ab', 0)`). New heroes start at 0 for EVERYTHING (core, specials, ability) so they must be unlocked cheaply; the coin unlock itself belongs to the Shop step.
 - Debug menu: "Max all heroes" (core to this arc's cap, specials max, ability 5) and "Reset all hero levels".
 
 **Built in 4d-2 (UI):** the stat sheet (`statSheet`, `STAT_GROUPS`) is grouped Core / Offense / Defense / Hero (3 columns, zero stats dimmed, same order for every hero so heroes compare easily). **Tap any stat** = a speech bubble (`.stip`, pointer arrow toward the stat, flips above for lower rows, `pointer-events:none`, tap again or elsewhere closes) with its `STATS[].d` text and current value; works on the Equip and Upgrade tabs. **Upgrade look:** no repeated description; the number a level upgrades is bold and coloured (`uv(x)` helper in data.js, class `.uv`; gold plus a MAX chip when a special / ability is maxed; core rows show `+X% <name> (total)`), the old "Next rank" line is gone. The ATK core upgrade row is named after the hero's attack type (`atkLabel`: Physical Attack / Magic Power / Attack (Phys + Magic)) and shows that stat's total. Ability descriptions were only restyled (numbers unchanged); their rank 0-5 redesign belongs to 4d-3.
@@ -433,3 +470,20 @@ See 14.5.
 - **Skills now use `max(ATK, Magic Power)`** for their damage (castSkill and Raider's Mark); mages work, physical heroes unchanged.
 - **Meadow Companion (NOT built yet, `built:false`, 4c-5b):** a companion that lasts the whole adventure, does not revive; HP = 3x your max HP (tank 2x, fighter 2.5x, everyone else 3x; put the multiplier in ROLES), your DEF, high threat (3.0); he has no ATK stat (healer variant never attacks; caster variant borrows yours, basic hit 20% if no card skills). Costs +10% hunger. Variant Healer: he heals himself 2% per round, and heals you 2.5% of YOUR max HP after a fight. Variant Caster: each round he casts one random card skill you own at 50% power (tune to 25% if too strong). Both: +0.5% of his HP per Continue press; 1% of his HP per minute only while resting. Resting heals him like you; food and heal cards stay hero-only (tune: lower the multiplier or stop healing if too strong). He walks beside the hero on the street and shows his own HP bar in fights.
 - **Speed system (future, own step, behind a switch):** speed stays 100 for every arc, no upgrade; sources are equipment/cards/abilities/role defaults (assassin a bit higher, tank lower); enemies have a fixed speed each. A round stays the unit. A speed meter gains hero speed / enemy speed each round; whole actions are taken and the remainder carries (1.5 gives 1,2,1,2 actions; 2.0 = two every round = the cap); if you are slower the enemy gets the extra actions. Combo stays inside an action. Decide in that step how "every Nth round" skills count (round count by default).
+
+### 14.7 Step 4d-4a (done) and rules
+- **Wording rules (user):** descriptions say only what the thing does, never repeat the name, never contain development words ("for now", "not built yet"), formulas, caps or technical stacking details. Longer explanations belong in a glossary menu (4d-4b). Only the stat area was cleaned in 4d-4a; TODO later: clean the unnecessary wording in the rest of the game (cards, events, menus).
+- **Hybrid:** anything that uses both defenses, both attacks or both penetrations is called "hybrid".
+- **Stat bubble text** is short; DEF / MDEF show the live reduction they give ("Blocks 20% of physical damage", from DEF / (DEF + K); separate from the Damage Reduction stat). STATS entries may carry `t: b => text` for live text (stored in `data-t` by `statSheet`).
+- **Ability ranks 0-5 for EVERY hero, all start at rank 0** (rank 0 does nothing; rank 1 costs 50). A save that had already played keeps the rank 1 the first three heroes used to own free (one-time migration, `S.abMig`). Each ability row shows a `Rank 5:` line (`r5` in `UP_ABILITY`), highlighted when owned.
+- **Eagle Eye:** +10% damage per rank (rank 5 = +50%), every 3rd shot is a charged arrow, every 2nd at rank 5. Rank 5 spike kept on purpose (Archer is a burst specialist).
+- **Shadow Step:** counter after every dodge; 1-2 knives at ranks 1-4, 2-4 at rank 5; knife damage 45% (rank 1) to 85% (rank 5) ATK.
+- **Iron Resolve:** each hit taken or dodged adds rank% hybrid DEF this fight, up to 10 stacks (50% at rank 5); every DEF point adds 1% ATK up to +50%; rank 5: +10% of hybrid DEF as bonus damage.
+- **Rules for allies and enemies (decided):** max 3 units per side counting the hero / main enemy (so 2 allies, or boss + 2 minions); cards that would add a 3rd ally are hidden from the offers; the enemy side should mirror the ally lane layout (boss middle, minions on the same upper/lower diagonals).
+- **Level switch buttons (4d-4b, decided):** the +/- that switch bought levels on/off show x5 and x10 after a quick second tap and fade after a few seconds or when tapping elsewhere. Buying stays one level at a time.
+- **Docs cleanup step (planned):** one "current numbers" section in this file, old sections marked superseded, `tools/balance_sim.js` gets an "outdated, rebuild after gear" note, stale code comments fixed.
+
+### 14.8 Step 4d-4b (done)
+- **Highlight colours:** `uv(x, cat)` plus aliases `uvR / uvM / uvB / uvG / uvY`: red = attack/damage, purple = magic, blue = defense, green = health/healing, gold = crit/luck; evasion and other utility use the default highlight. Bold still means "this number is upgraded"; at max the number also glows. Core rows: HP green, ATK red, Magic Power purple.
+- **Quick switch:** tapping the same - or + twice within 0.7 s shows -5/-10 or +5/+10 chips next to it (rendered by `qx()` inside the rows) for 3.5 s; tapping anything else hides them. Switching only (clamped to 0..bought); buying stays one level at a time.
+- **Glossary:** `GLOSSARY` in data.js ([term, colour category, text], 19 terms) shown by the Glossary overlay (`#gloOv`), opened from the Upgrade tab and the pause menu. New terms/mechanics: add an entry there, with the details that are kept out of the short descriptions.
