@@ -76,7 +76,7 @@ const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff']
 // camp = which camp pose set (CAMP_POSES in scene.js) the hero uses when sitting by the fire, atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
 // ---------- Upgrade tab (Step 3.7): bought per hero with coins; each level can be switched off/on freely up to what was bought ----------
 // cost of the next level = round(base * grow ^ levelsBought)
-const uv = x => `<span class="uv">${x}</span>`;      // marks the number a level upgrades (bold + colour on the Upgrade tab)
+const uv = (x, c) => `<span class="uv${c ? ' ' + c : ''}">${x}</span>`, uvR = x => uv(x, 'r'), uvM = x => uv(x, 'm'), uvB = x => uv(x, 'b'), uvG = x => uv(x, 'g'), uvY = x => uv(x, 'y');      // categories: r = attack/damage, m = magic, b = defense, g = health/healing, y = crit/luck      // marks the number a level upgrades (bold + colour on the Upgrade tab)
 const UP_COST = { core: { base: 15, grow: 1.10 }, special: { base: 30, grow: 1.12 }, ab: { base: 100, grow: 2, off: 1 } };   // ab: rank 1 is free, rank 2 costs 100, then 200, 400, 800 (Step 3.8c: cheaper curves, income x3)
 // core: the same for every hero. HP/ATK: +per of THAT hero's base stat per level; DEF: +flat points per level
 const UP_CORE = {
@@ -88,28 +88,32 @@ const UP_CORE = {
 };
 // specials: each hero has 3 (HEROES[].sp). f(p, lv) adds lv levels to the stats; d(lv) describes the total
 const UP_SPECIAL = {
-  critDmg:    { name: 'Crit Damage',  max: 10, f: (p, l) => p.critDmg += .05 * l,  d: l => `${uv('+' + 5 * l + '%')} crit damage` },
-  pierce:     { name: 'Penetration',  max: 10, f: (p, l) => { p.ppen += .02 * l; p.chpen += .03 * l; }, d: l => `ignores ${uv(2 * l + '%')} of enemy Physical DEF (${uv(5 * l + '%')} on charged arrows)` },      // (internal key stays 'pierce' so saves keep working)
-  opening:    { name: 'Opening Shot', max: 10, f: (p, l) => p.opening += .10 * l,  d: l => `${uv('+' + 10 * l + '%')} damage on the first shot of a fight` },
-  combo:      { name: 'Combo',        max: 10, f: (p, l) => p.combo += .03 * l,    d: l => `${uv('+' + 3 * l + '%')} combo chance` },
-  crit:       { name: 'Crit',         max: 10, f: (p, l) => p.crit += .015 * l,    d: l => `${uv('+' + 1.5 * l + '%')} crit chance` },
+  critDmg:    { name: 'Crit Damage',  max: 10, f: (p, l) => p.critDmg += .05 * l,  d: l => `${uvY('+' + 5 * l + '%')} crit damage` },
+  pierce:     { name: 'Penetration',  max: 10, f: (p, l) => { p.ppen += .02 * l; p.chpen += .03 * l; }, d: l => `ignores ${uvR(2 * l + '%')} of enemy Physical DEF (${uvR(5 * l + '%')} on charged arrows)` },      // (internal key stays 'pierce' so saves keep working)
+  opening:    { name: 'Opening Shot', max: 10, f: (p, l) => p.opening += .10 * l,  d: l => `${uvR('+' + 10 * l + '%')} damage on the first shot of a fight` },
+  combo:      { name: 'Combo',        max: 10, f: (p, l) => p.combo += .03 * l,    d: l => `${uvY('+' + 3 * l + '%')} combo chance` },
+  crit:       { name: 'Crit',         max: 10, f: (p, l) => p.crit += .015 * l,    d: l => `${uvY('+' + 1.5 * l + '%')} crit chance` },
   dodge:      { name: 'Evasion',      max: 10, f: (p, l) => p.dodge += .025 * l,   d: l => `${uv('+' + 2.5 * l + '%')} evasion chance` },      // (internal key stays 'dodge'; the floating text in a fight is still 'Dodge!')
-  block:      { name: 'Block',        max: 10, f: (p, l) => p.block += .03 * l,    d: l => `${uv('+' + 3 * l + '%')} chance to halve a hit` },
-  lastStand:  { name: 'Last Stand',   max: 10, f: (p, l) => p.lastStand += .02 * l, d: l => `${uv('-' + 2 * l + '%')} damage taken below 50% HP` },
-  secondWind: { name: 'Second Wind',  max: 10, f: (p, l) => { if (l) p.swChance = .10 + .03 * l; }, d: l => l ? `${uv(10 + 3 * l + '%')} chance when hit or on a dodge to heal 50% of the raw hit` : 'when hit (or on a dodge), a chance to heal 50% of the raw hit (blocked hits count)' },
+  block:      { name: 'Block',        max: 10, f: (p, l) => p.block += .03 * l,    d: l => `${uvB('+' + 3 * l + '%')} chance to halve a hit` },
+  lastStand:  { name: 'Last Stand',   max: 10, f: (p, l) => p.lastStand += .02 * l, d: l => `${uvB('-' + 2 * l + '%')} damage taken below 50% HP` },
+  secondWind: { name: 'Second Wind',  max: 10, f: (p, l) => { if (l) p.swChance = .10 + .03 * l; }, d: l => l ? `${uvG(10 + 3 * l + '%')} chance when hit or dodging to heal 50% of the hit` : 'Chance when hit or dodging to heal 50% of the hit' },
 };
 
-// hero abilities (Character special): passive triggers, rank 1 owned from the start, up to 5 ranks. f(p, r) writes the rank's numbers into the stats
+// hero abilities (Character special): passive triggers, ranks 0 to 5 (rank 0 does nothing). f(p, r) writes the rank's numbers into the stats
 const UP_ABILITY = {
-  eagleEye: { name: 'Eagle Eye', max: 5, f: (p, r) => p.eagle = { n: r >= 5 ? 2 : 3, mul: .10 * (r - 1) },
-    d: r => `every ${uv(r >= 5 ? '2nd' : '3rd')} shot is a charged arrow that always crits` + (r > 1 ? `, ${uv('+' + 10 * (r - 1) + '%')} damage` : '') },
-  shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { lo: r >= 3 ? 2 : 1, hi: 2 + (r >> 1), mul: .45 + .10 * (r - 1) }; },
-    d: r => `after every dodge, counter with ${uv((r >= 3 ? 2 : 1) + '-' + (2 + (r >> 1)))} free knives at ${uv(45 + 10 * (r - 1) + '%')} ATK each` },
-  // Step 4c-4 rework: every DEF point (Physical and Magical counted separately, incl. this fight's stacks) gives +1% ATK, always capped at +50% (the rank no longer changes the cap).
-  // The rank only makes each hit taken give more DEF: a stack = +(5 + rank)% of his own Physical and Magical DEF, up to 5 + rank/2 stacks.
-  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { def: .05 + .01 * r, per: .01, max: 5 + (r >> 1), cap: .5, bonus: r >= 5 ? .1 : 0 },
-    d: r => `each hit taken (blocked too) gives ${uv('+' + (5 + r) + '%')} of your Physical and Magical DEF this fight, up to ${uv(5 + (r >> 1))} stacks. Every DEF point (Physical and Magical counted separately) gives +1% ATK, up to +50%` + (r >= 5 ? `. ${uv('Rank 5')}: also adds 10% of your Physical and Magical DEF as bonus damage` : '') + `. Dodges also build stacks` },
+  // r5 = the extra the top rank adds, shown on every hero's ability row (Step 4d-4a). Rank 0 does nothing.
+  eagleEye: { name: 'Eagle Eye', max: 5, f: (p, r) => p.eagle = { n: r >= 5 ? 2 : 3, mul: .10 * r },
+    d: r => `Every ${uv(r >= 5 ? '2nd' : '3rd')} shot is a charged arrow that always crits, ${uvR('+' + 10 * r + '%')} damage`,
+    r5: 'every 2nd shot is a charged arrow instead of every 3rd' },
+  shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { lo: r >= 5 ? 2 : 1, hi: r >= 5 ? 4 : 2, mul: .45 + .10 * (r - 1) }; },
+    d: r => `After every dodge, counter with ${uv((r >= 5 ? '2-4' : '1-2'))} knives at ${uvR(45 + 10 * (r - 1) + '%')} ATK each`,
+    r5: '2-4 knives per counter instead of 1-2' },
+  // Iron Resolve (4d-4a): each hit taken or dodged adds rank% hybrid DEF this fight, up to 10 stacks (50% at rank 5). Every DEF point gives +1% ATK, always capped at +50%. Rank 5: +10% of hybrid DEF as bonus damage.
+  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { def: .01 * r, per: .01, max: 10, cap: .5, bonus: r >= 5 ? .1 : 0 },
+    d: r => `Each hit taken or dodged adds ${uvB(r + '%')} hybrid DEF this fight, up to 10 stacks. Every DEF point adds +1% ATK, up to +50%`,
+    r5: '+10% of your hybrid DEF as bonus damage' },
 };
+
 
 // ---------- Roles (Step 4d-1): the AVERAGE stats of a kind of hero. HERO base = HERO_BASE (cards.js) < ROLES[role].base < HEROES[].base, so a hero only lists where it differs from its role.
 // shield = may use a shield (gear plan, section 10C); the gear rules themselves still live per hero. Fighter / Mage / Support have no hero yet: placeholder templates, NOT balanced.
@@ -122,6 +126,28 @@ const ARCSK = {
   mark:   { n: "Raider's Mark", arc: 1, d: 'Every 4th round you land a heavy mark strike (no DEF ignore).',
     vars: [{ n: 'Steady', d: '200% ATK, can crit.' }, { n: 'Brutal', d: '300% ATK, cannot crit.' }] },
 };
+// Glossary (Step 4d-4b): longer explanations of game terms. [term, colour category, text]
+const GLOSSARY = [
+  ['Hybrid', 'r', 'Uses both Physical and Magical at once: both attacks, both defenses or both penetrations.'],
+  ['Physical and Magical', 'r', 'The two damage types. Physical damage is cut by Physical DEF, magical damage by Magical DEF.'],
+  ['DEF', 'b', 'Cuts the damage you take by DEF / (DEF + K). K grows every arc, so the same DEF blocks less later; your core upgrades keep you up with it.'],
+  ['Damage Reduction', 'b', 'Takes a percent off every hit after DEF. Sources stack with diminishing returns and never go above 80%.'],
+  ['Penetration', 'r', 'Ignores part of the enemy DEF. Physical Penetration works on physical damage, Magic Penetration on magical.'],
+  ['Block', 'b', 'A chance to halve a hit.'],
+  ['Evasion', 'y', 'A chance to avoid a hit completely, up to 55%.'],
+  ['Resilience', 'b', 'A chance to resist being stunned. Sources stack with diminishing returns, never above 80%. Frozen and Suppress ignore it.'],
+  ['Stun, Frozen, Suppress', 'y', 'Stun: you lose your next turn. Frozen: you lose your next turn and Resilience cannot stop it. Suppress: no skills for a few rounds, Resilience cannot stop it.'],
+  ['Burn and Poison', 'm', 'Damage over time: a percent of the enemy max HP every round. Up to 5 stacks, half on bosses. Magic DEF reduces it, Magic Penetration applies, it never crits.'],
+  ['Shield', 'g', 'Absorbs damage before your HP does. It lasts until the fight ends.'],
+  ['Crit and Crit damage', 'y', 'Crit is the chance to land a critical hit. Crit damage is how much damage that hit does (200% = double).'],
+  ['Combo', 'y', 'A chance to attack again right after a hit, up to the hero combo limit.'],
+  ['Lifesteal and Spellvamp', 'g', 'Lifesteal heals you for a share of your basic attack damage, Spellvamp for a share of your skill damage. Both are capped at 10%.'],
+  ['Round', 'r', 'One round is your turn (your hits, combos and allies) followed by the enemy turn. Skills that trigger every few rounds count these.'],
+  ['ATK and Magic Power', 'r', 'ATK is the attack of physical heroes, Magic Power the attack of magical heroes. Skills use whichever is higher.'],
+  ['Core, Specials, Character special', 'y', 'Core upgrades (HP, attack, DEF) grow every hero. Specials are a hero\'s own stats, up to 10 levels. The Character special is a hero ability with ranks 0 to 5.'],
+  ['Arc skill', 'g', 'A permanent skill won by clearing an arc. You can use one at a time, and pick its variant in the Skills tab between adventures.'],
+  ['Threat', 'b', 'The higher it is, the more enemy attacks are aimed at that unit instead of its teammates.'],
+];
 const ROLES = {
   tank:     { n: 'Tank',     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
   fighter:  { n: 'Fighter',  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
@@ -134,25 +160,25 @@ const ROLES = {
 // ---------- Stat registry (Step 4d-1): one list for every stat shown on the Equip / Upgrade tabs. basic = shown for EVERY hero even at 0 (so new stats can be prepared);
 // spk = a hero-specific stat, shown only when the hero has that special in his `sp` list. f: n = number, p = percent, r = 1 decimal. d = what it does (the tap-bubble text in step 4d-2).
 const STATS = [
-  { k: 'maxhp',    n: 'HP',          f: 'n', basic: true, d: 'How much damage you can take. HP is permanent between fights; only resting, food and healing restore it.' },
-  { k: 'atk',      n: 'Phys ATK',    f: 'r', basic: true, d: 'Physical Attack: the damage of your basic attacks when you attack physically (cut by the enemy Physical DEF). Skills use it for now.' },
-  { k: 'mp',       n: 'Magic Pwr',   f: 'r', basic: true, d: 'Magic Power: the damage of your basic attacks when you attack with magic (cut by the enemy Magical DEF). Only magical heroes have it. Skills use whichever is higher, ATK or Magic Power; cards do not use it yet.' },
-  { k: 'def',      n: 'DEF',         f: 'r', basic: true, d: 'Physical DEF: cuts physical damage by DEF / (DEF + K). K grows every arc, so DEF is measured against the arc.' },
-  { k: 'mdef',     n: 'MDEF',        f: 'r', basic: true, d: 'Magical DEF: the same, against magical damage.' },
-  { k: 'crit',     n: 'Crit',        f: 'p', basic: true, d: 'Chance for an attack to be a critical hit.' },
-  { k: 'critDmg',  n: 'Crit dmg',    f: 'p', basic: true, d: 'Total damage of a critical hit (200% = double).' },
-  { k: 'ppen',     n: 'Phys Pen',    f: 'p', basic: true, d: 'Physical Penetration: share of the enemy Physical DEF your attacks ignore.' },
-  { k: 'mpen',     n: 'Magic Pen',   f: 'p', basic: true, d: 'Magic Penetration: share of the enemy Magical DEF your magic damage ignores.' },
-  { k: 'dodge',    n: 'Evasion',     f: 'p', basic: true, d: 'Chance to avoid a hit completely (capped at 55%).' },
-  { k: 'dr',       n: 'Dmg Red.',    f: 'p', basic: true, d: 'Damage Reduction: percent less damage from every hit you take, after DEF. Different sources stack with diminishing returns (never above 80%).' },
-  { k: 'block',    n: 'Block',       f: 'p', basic: true, d: 'Chance to halve a hit you take. A softer evasion.' },
-  { k: 'combo',    n: 'Combo',       f: 'p', basic: true, d: 'Chance to attack again right after a hit.' },
-  { k: 'steal',    n: 'Lifesteal',   f: 'p', basic: true, d: 'Share of the damage of your basic attacks that heals you.' },
-  { k: 'vamp',     n: 'Spellvamp',   f: 'p', basic: true, d: 'Share of the damage of your skills that heals you.' },
-  { k: 'resil',    n: 'Resilience',  f: 'p', basic: true, d: 'Chance to resist being stunned. Sources stack with diminishing returns (never above 80%). Strong crowd control (frozen, suppress) ignores it.' },
+  { k: 'maxhp',    n: 'HP',          f: 'n', basic: true, d: 'How much damage you can take.' },
+  { k: 'atk',      n: 'Phys ATK',    f: 'r', basic: true, d: 'Damage of your physical attacks.' },
+  { k: 'mp',       n: 'Magic Pwr',   f: 'r', basic: true, d: 'Damage of your magical attacks.' },
+  { k: 'def',      n: 'DEF',         f: 'r', basic: true, d: 'Blocks part of the damage you take.', t: b => `Blocks ${Math.round(100 * b.def / (b.def + kNow()))}% of physical damage.` },
+  { k: 'mdef',     n: 'MDEF',        f: 'r', basic: true, d: 'Blocks part of the damage you take.', t: b => `Blocks ${Math.round(100 * b.mdef / (b.mdef + kNow()))}% of magical damage.` },
+  { k: 'crit',     n: 'Crit',        f: 'p', basic: true, d: 'Chance to land a critical hit.' },
+  { k: 'critDmg',  n: 'Crit dmg',    f: 'p', basic: true, d: 'Damage of a critical hit.' },
+  { k: 'ppen',     n: 'Phys Pen',    f: 'p', basic: true, d: 'Share of enemy Physical DEF your attacks ignore.' },
+  { k: 'mpen',     n: 'Magic Pen',   f: 'p', basic: true, d: 'Share of enemy Magical DEF your magic ignores.' },
+  { k: 'dodge',    n: 'Evasion',     f: 'p', basic: true, d: 'Chance to avoid a hit.' },
+  { k: 'dr',       n: 'Dmg Red.',    f: 'p', basic: true, d: 'Less damage taken from every hit.' },
+  { k: 'block',    n: 'Block',       f: 'p', basic: true, d: 'Chance to halve a hit.' },
+  { k: 'combo',    n: 'Combo',       f: 'p', basic: true, d: 'Chance to attack again.' },
+  { k: 'steal',    n: 'Lifesteal',   f: 'p', basic: true, d: 'Heals you for this share of your basic attack damage.' },
+  { k: 'vamp',     n: 'Spellvamp',   f: 'p', basic: true, d: 'Heals you for this share of your skill damage.' },
+  { k: 'resil',    n: 'Resilience',  f: 'p', basic: true, d: 'Chance to resist being stunned.' },
   { k: 'opening',  n: 'Opening',     f: 'p', spk: 'opening',    d: 'Bonus damage on the first shot of a fight.' },
-  { k: 'lastStand', n: 'Last Stand', f: 'p', spk: 'lastStand',  d: 'Less damage taken while below half HP.' },
-  { k: 'swChance', n: '2nd Wind',    f: 'p', spk: 'secondWind', d: 'Chance, when hit, to heal part of the raw hit.' },
+  { k: 'lastStand', n: 'Last Stand', f: 'p', spk: 'lastStand',  d: 'Less damage taken below half HP.' },
+  { k: 'swChance', n: '2nd Wind',    f: 'p', spk: 'secondWind', d: 'Chance, when hit, to heal part of the hit.' },
 ];
 
 const HEROES = [

@@ -46,9 +46,10 @@ if (S.hp == null) S.hp = S.run && S.run.hp != null ? S.run.hp : null;   // null 
 S.bag = S.bag || [];
 if (S.eqUp == null) S.eqUp = true;          // Equip tab: true = the My Equipment panel is pulled up (stats hidden)
 S.up = S.up || {};
+if (!S.abMig) { S.abMig = 1; if (S.arc > 0 || S.coins > 0 || S.run || Object.keys(S.up).length) for (const h of HEROES.slice(0, 3)) { S.up[h.id] = S.up[h.id] || {}; if (!S.up[h.id].ab) S.up[h.id].ab = { b: 1, u: 1 }; } }      // Step 4d-4a: every hero's ability starts at rank 0; saves that already played keep the rank 1 the first three heroes used to own
 S.asks = S.asks || { own: [], eq: null, v: {} };      // arc skills (Step 4c-5): own = ids, eq = the equipped one, v = chosen variant per id
 const hero = () => HEROES.find(h => h.id === S.hero) || HEROES[0];       // the selected hero (Equip tab)
-const abMin = hid => { const h = HEROES.find(x => x.id === hid); return h && h.abStart != null ? h.abStart : 1; };      // the rank a hero starts with: the first three own rank 1; a new hero starts at rank 0 (rank 0 does nothing) and buys rank 1 cheaply
+const abMin = hid => { const h = HEROES.find(x => x.id === hid); return h && h.abStart != null ? h.abStart : 0; };      // the rank a hero starts with: 0 for every hero (rank 0 does nothing; rank 1 is bought)
 const upOf = (hid, key) => {                    // b = levels bought, u = levels switched on (DEF: u = Physical side, m = Magical side)
   const o = ((S.up[hid] || {})[key]) || (key === 'ab' ? { b: abMin(hid), u: abMin(hid) } : { b: 0, u: 0 });
   return key === 'def' ? { b: o.b, u: o.u, m: o.m == null ? o.u : o.m } : o;      // old saves have no m: it starts equal to u
@@ -65,7 +66,7 @@ function heroBase(h = hero()) {                 // base stats + Upgrade tab (cor
   for (const k in UP_CORE) { const c = UP_CORE[k], o = upOf(h.id, k);
     if (c.hybrid) { const g = h.defGrow || 1.08; p.def = defLv(p.def, o.u, g); p.mdef = defLv(p.mdef, o.m, g); } else { p[c.stat] *= 1 + c.per * o.u; if (c.stat === 'atk') p.mp *= 1 + c.per * o.u; } }        // the ATK upgrade also raises Magic Power (the attack stat of magical heroes); DEF follows defLv (hybrid: Physical and Magical have their own switched-on levels)
   for (const k of h.sp || []) UP_SPECIAL[k].f(p, Math.min(UP_SPECIAL[k].max, upOf(h.id, k).u));
-  if (h.ab && upOf(h.id, 'ab').u > 0) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5
+  if (h.ab && upOf(h.id, 'ab').u > 0) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5 (rank 0 does nothing)
   return p;
 }
 // every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
@@ -73,16 +74,16 @@ const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense'
 function statSheet(b, h) {                      // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
   const pc = x => Math.round(x * 1000) / 10 + '%', fm = { n: x => Math.round(x), r: x => Math.round(x * 10) / 10, p: pc };
   const by = {}; for (const s of STATS) if (s.basic || (h && (h.sp || []).some(k => k === s.spk))) by[s.k] = s;      // every basic stat (even at 0) + the hero's own special stats
-  return STAT_GROUPS.map(([g, keys]) => { const l = keys.filter(k => by[k]); return l.length ? `<i class="sg">${g}</i>` + l.map(k => { const v = fm[by[k].f](b[k] || 0); return `<span data-k="${k}" data-v="${v}" class="${v === 0 || v === '0%' ? 'z' : ''}">${by[k].n}<b>${v}</b></span>`; }).join('') : ''; }).join('');
+  return STAT_GROUPS.map(([g, keys]) => { const l = keys.filter(k => by[k]); return l.length ? `<i class="sg">${g}</i>` + l.map(k => { const v = fm[by[k].f](b[k] || 0); return `<span data-k="${k}" data-v="${v}"${by[k].t ? ` data-t="${by[k].t(b)}"` : ''} class="${v === 0 || v === '0%' ? 'z' : ''}">${by[k].n}<b>${v}</b></span>`; }).join('') : ''; }).join('');
 }
-// Iron Resolve (Step 4c-4): the ATK bonus = 1% per DEF point (Physical + Magical, incl. this fight's stacks of % DEF), never more than 50%
+// Iron Resolve: ATK bonus = 1% per DEF point (Physical + Magical, incl. this fight's stacks of hybrid DEF), never more than 50%
 const resolveAtk = (p, st) => p.resolve ? Math.min(p.resolve.cap, p.resolve.per * (p.def + p.mdef) * (1 + st.resolve * p.resolve.def)) : 0;
 // tap a stat on any stat sheet: a speech bubble (pointing at the stat) with what it is; tap it again or elsewhere to close
 document.addEventListener('click', e => {
   const old = document.querySelector('.stip'), sp = e.target.closest && e.target.closest('.statsheet span[data-k]'), same = old && sp && old.dataset.k === sp.dataset.k && old.parentElement === sp.parentElement;
   if (old) old.remove(); if (!sp || same) return;
   const s = STATS.find(x => x.k === sp.dataset.k), box = sp.parentElement; if (!s) return;
-  const tip = document.createElement('div'); tip.className = 'stip'; tip.dataset.k = s.k; tip.innerHTML = `<b>${s.n}</b> <em>${sp.dataset.v}</em><br>${s.d}`; box.appendChild(tip);
+  const tip = document.createElement('div'); tip.className = 'stip'; tip.dataset.k = s.k; tip.innerHTML = `<b>${s.n}</b> <em>${sp.dataset.v}</em><br>${sp.dataset.t || s.d}`; box.appendChild(tip);
   const cx = sp.offsetLeft + sp.offsetWidth / 2, left = Math.max(0, Math.min(cx - tip.offsetWidth / 2, box.clientWidth - tip.offsetWidth)), above = sp.offsetTop > box.clientHeight / 2;
   tip.style.left = left + 'px'; tip.style.top = (above ? sp.offsetTop - tip.offsetHeight - 9 : sp.offsetTop + sp.offsetHeight + 9) + 'px'; tip.style.setProperty('--ax', (cx - left) + 'px'); if (above) tip.classList.add('up');
 });
@@ -231,7 +232,7 @@ async function heroAttack(e, p, st, free) {        // free = {mul}: a counter sh
   let atk = (p.atype === 'mag' ? p.mp : p.atype === 'hyb' ? p.atk + p.mp : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = penOf(p, p.atype), miss = false, copy = 0;      // Archmage: x0.5
   if (p.sbash) atk += (.1 + .1 * p.sbash) * (p.def + p.mdef);       // Shield Bash: 20/30/40% of EACH defense (Physical and Magical) is added to ATK (total 40/60/80% of the two)
   if (p.resolve && p.resolve.bonus) atk += p.resolve.bonus * (p.def + p.mdef) * (1 + st.resolve * p.resolve.def);      // Iron Resolve rank 5: +10% of DEF and MDEF as damage
-  atk *= 1 + resolveAtk(p, st);      // Iron Resolve (Blade Warden): DEF above 8 becomes ATK, capped
+  atk *= 1 + resolveAtk(p, st);      // Iron Resolve (Blade Warden): DEF becomes ATK, capped at +50%
   if (free) atk *= free.mul;
   else {
     st.attacks++;
@@ -960,14 +961,18 @@ function swapHero(d) {
   S.hero = HEROES[(HEROES.indexOf(hero()) + d + HEROES.length) % HEROES.length].id; save(); applyHero(); SFX('click_001');
 }
 // ---------- Upgrade tab ----------
+// Quick switch (Step 4d-4b): tapping the same - or + twice quickly shows x5 / x10 chips next to it for a few seconds (switching bought levels only; buying stays one by one)
+let quick = null, qlast = null;
+const qx = (k, f) => (quick && quick.id === k + (f || '') && Date.now() < quick.until) ? [5, 10].map(n => `<button class="ub qx" data-k="${k}"${f ? ` data-f="${f}"` : ''} data-a="${quick.dir * n}">${quick.dir < 0 ? '−' : '+'}${n}</button>`).join('') : '';
+document.addEventListener('click', e => { if (quick && !(e.target.closest && e.target.closest('.ub'))) { quick = null; renderUp(); } });
 let upHero = null;                               // the hero shown on the Upgrade tab (any hero, no need to swap)
-const atkLabel = h => { const t = heroBase(h).atype; return t === 'mag' ? 'Magic Power' : t === 'hyb' ? 'Attack (Phys + Magic)' : 'Physical Attack'; };      // the ATK upgrade is named after the hero's attack type
+const atkLabel = h => { const t = heroBase(h).atype; return t === 'mag' ? 'Magic Power' : t === 'hyb' ? 'Hybrid Attack' : 'Physical Attack'; };      // the ATK upgrade is named after the hero's attack type
 const upCost = (kind, b) => Math.round(UP_COST[kind].base * Math.pow(UP_COST[kind].grow, b - (UP_COST[kind].off || 0)));
 function defRows(h) {                           // DEF is a hybrid bundle: one Buy for both sides, but Physical and Magical each get their own - / +
   const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('core', o.b), atMax = o.b >= coreCap(), b = heroBase(h), lk = upLocked();
-  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>total ${uv(r1(tot))}</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
-    <button class="ub" data-k="def" data-f="${f}" data-a="-1" ${lk || o[f] <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="def" data-f="${f}" data-a="1" ${lk || o[f] >= o.b ? 'disabled' : ''}>+</button></div>`;
-  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>each level raises Physical and Magical DEF; a tank gains more per arc. K (what DEF is measured against) grows every arc</small><small>${o.b} bought · max ${coreCap()} now (+10 per arc cleared)</small></div>
+  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>total ${uvB(r1(tot))}</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
+    ${qx('def', f)}<button class="ub" data-k="def" data-f="${f}" data-a="-1" ${lk || o[f] <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="def" data-f="${f}" data-a="1" ${lk || o[f] >= o.b ? 'disabled' : ''}>+</button></div>`;
+  return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>Raises Physical and Magical DEF</small><small>Lv ${o.b} bought · max ${coreCap()}</small></div>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="def" data-kind="core" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`
     + side('Physical DEF', 'u', b.def) + side('Magical DEF', 'm', b.mdef);
 }
@@ -975,17 +980,17 @@ function upRow(h, key, kind, def) {
   if (key === 'def') return defRows(h);
   const o = upOf(h.id, key), cost = upCost(kind, o.b), mx = kind === 'core' ? coreCap() : def.max, atMax = o.b >= mx, lk = upLocked();
   const nm = key === 'atk' ? atkLabel(h) : def.name, sk = key === 'atk' && heroBase(h).atype === 'mag' ? 'mp' : def.stat, tot = sk === 'maxhp' ? Math.round(heroBase(h).maxhp) : (Math.round(heroBase(h)[sk] * 10) / 10);
-  const desc = kind === 'core' ? `${uv('+' + Math.round(def.per * o.u * 100) + '%')} ${nm} (${tot})` + (o.u ? '' : ` · +${Math.round(def.per * 100)}% of base per level`) : def.d(o.u);
+  const desc = kind === 'core' ? `${uv('+' + Math.round(def.per * o.u * 100) + '%', key === 'hp' ? 'g' : sk === 'mp' ? 'm' : 'r')} ${nm} (${tot})` + (o.u ? '' : ` · +${Math.round(def.per * 100)}% of base per level`) : def.d(o.u);
   const full = kind !== 'core' && o.u >= def.max;
   return `<div class="uprow"><div class="un${full ? ' max' : ''}"><b>${nm}</b><small>${desc}${full ? ' <span class="maxtag">MAX</span>' : ''}</small><small>Lv ${o.u} / ${o.b} bought · max ${mx}</small></div>
-    <button class="ub" data-k="${key}" data-a="-1" ${lk || o.u <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="${key}" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
+    ${qx(key)}<button class="ub" data-k="${key}" data-a="-1" ${lk || o.u <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="${key}" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="${key}" data-kind="${kind}" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
 }
 function abRow(h) {
   const def = UP_ABILITY[h.ab], o = upOf(h.id, 'ab'), cost = upCost('ab', o.b), atMax = o.b >= def.max, lk = upLocked();
   return `<div class="uprow"><div class="un${o.u >= def.max ? ' max' : ''}"><b>${def.name}</b><small>${o.u ? def.d(o.u) : 'Not learned yet.'}${o.u >= def.max ? ' <span class="maxtag">MAX</span>' : ''}</small>` +
-    `<small>Rank ${o.u} / ${o.b} bought · max ${def.max}</small></div>
-    <button class="ub" data-k="ab" data-a="-1" ${lk || o.u <= abMin(h.id) ? 'disabled' : ''}>−</button><button class="ub" data-k="ab" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
+    `<small>Rank 5: ${o.u >= def.max ? uv(def.r5) : def.r5}</small><small>Rank ${o.u} / ${o.b} bought · max ${def.max}</small></div>
+    ${qx('ab')}<button class="ub" data-k="ab" data-a="-1" ${lk || o.u <= abMin(h.id) ? 'disabled' : ''}>−</button><button class="ub" data-k="ab" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="ab" data-kind="ab" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
 }
 function renderUp() {
@@ -997,7 +1002,12 @@ function renderUp() {
   $('upAb').innerHTML = h.ab ? abRow(h) : '<p class="upnote">This hero has no ability.</p>';
   $('p-upgrade').querySelectorAll('.ub').forEach(b => b.onclick = () => {
     if (upLocked()) return;                                          // switching levels is locked during a run (buying is not)
-    const k = b.dataset.k, f = b.dataset.f || 'u', o = upOf(h.id, k), v = o[f] + +b.dataset.a; if (v < (k === 'ab' ? abMin(h.id) : 0) || v > o.b) return;
+    const k = b.dataset.k, f = b.dataset.f || 'u', o = upOf(h.id, k), a = +b.dataset.a, id = k + (b.dataset.f || ''), now = Date.now();
+    if (b.classList.contains('qx')) quick.until = now + 3500;
+    else if (qlast && qlast.id === id && qlast.dir === a && now - qlast.t < 700) { quick = { id, dir: a, until: now + 3500 }; setTimeout(() => { if (quick && Date.now() >= quick.until) { quick = null; renderUp(); } }, 3600); }
+    else quick = null;
+    qlast = { id, dir: Math.sign(a), t: now };
+    const v = Math.max(k === 'ab' ? abMin(h.id) : 0, Math.min(o.b, o[f] + a)); if (v === o[f]) { if (quick) renderUp(); return; }
     S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = Object.assign({}, o, { [f]: v }); SFX('click_001'); save(); showStats(); renderUp();
   });
   $('p-upgrade').querySelectorAll('.ubuy').forEach(b => b.onclick = () => {
@@ -1008,6 +1018,9 @@ function renderUp() {
     GSFX('coin'); save(); showStats(); renderUp();
   });
 }
+// Glossary (Step 4d-4b)
+function openGlossary() { $('gloList').innerHTML = GLOSSARY.map(([t, c, d]) => `<div class="gterm"><b class="${c}">${t}</b>: ${d}</div>`).join(''); $('gloOv').classList.add('on'); SFX('open_001'); }
+document.querySelectorAll('.gloBtn').forEach(b => b.onclick = openGlossary); $('gloClose').onclick = () => { $('gloOv').classList.remove('on'); SFX('click_001'); };
 $('upPrev').onclick = () => { upHero = HEROES[(HEROES.indexOf(upHero || hero()) - 1 + HEROES.length) % HEROES.length]; SFX('click_001'); renderUp(); };
 $('upNext').onclick = () => { upHero = HEROES[(HEROES.indexOf(upHero || hero()) + 1) % HEROES.length]; SFX('click_001'); renderUp(); };
 document.querySelector('.tab[data-p="upgrade"]').addEventListener('click', () => { upHero = hero(); renderUp(); });
