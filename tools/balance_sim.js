@@ -52,7 +52,7 @@ function fight(p, s, e, ally) {          // ally = an ALLIES id (Step 3.10a team
   const cast = id => { const d = SK[id], lv = sk[id], m = 1 + (d.up == null ? .2 : d.up) * (lv - 1), tg = mins.find(x => x.hp > 0) || e;     // one skill cast (magic by default, no crit; skills hit a living minion first like everyone)
     if (d.mul) { const ig = 1 - (d.ign || 0); for (let i = 0; i < (d.times || 1); i++) { const dm = Math.max(1, Math.round(reduceT(p.atk * d.mul * m * rnd(.9, 1.1), tg.def * ig, tg.mdef * ig, d.type || 'mag', 0))); tg.hp -= dm; if (d.drain) s.hp = Math.min(p.maxhp, s.hp + dm * d.drain); } }
     if (d.heal) s.hp = Math.min(p.maxhp, s.hp + p.maxhp * d.heal * m);
-    if (d.dot) st.dot = { dmg: p.atk * d.dot.mul * m, left: d.dot.n };
+    if (d.dot) st.dot = { dmg: e.maxhp * d.dot.pct * m * (e.boss ? .5 : 1), left: d.dot.n };
     if (d.slow) { st.slowK = d.slow.k; st.slowLeft = d.slow.n; }
     if (d.stun) st.stun = Math.max(st.stun, d.stun); };       // the boss's minions (3.10c)
   const enemyHit = (src) => { src = src || e; CNT.enemy++;
