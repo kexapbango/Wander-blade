@@ -1,3 +1,4 @@
+// !!! OUTDATED (Step 4d-5): this sim no longer matches the game (roles, specials, crit damage, burn/poison, crowd control, arc skills, Shadow Step knives, Iron Resolve rules changed). Do not trust its numbers. The user wants it rebuilt after gear is added.
 // Headless balance test: uses the REAL data (data.js, cards.js) and a copy of the combat formulas from adventure.js (no animation, no waits).
 // Run: node tools/balance_sim.js [N]     (cards are NOT included; hero builds are base / mid / max upgrades)
 const fs = require('fs'), vm = require('vm');
