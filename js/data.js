@@ -77,11 +77,11 @@ const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff']
 // ---------- Upgrade tab (Step 3.7): bought per hero with coins; each level can be switched off/on freely up to what was bought ----------
 // cost of the next level = round(base * grow ^ levelsBought)
 const uv = (x, c) => `<span class="uv${c ? ' ' + c : ''}">${x}</span>`, uvR = x => uv(x, 'r'), uvM = x => uv(x, 'm'), uvB = x => uv(x, 'b'), uvG = x => uv(x, 'g'), uvY = x => uv(x, 'y');      // categories: r = attack/damage, m = magic, b = defense, g = health/healing, y = crit/luck      // marks the number a level upgrades (bold + colour on the Upgrade tab)
-const UP_COST = { core: { base: 15, grow: 1.10 }, def: { base: 8, grow: 1.10 }, special: { base: 30, grow: 1.12 }, ab: { base: 100, grow: 2, off: 1 } };   // ab: rank 1 is free, rank 2 costs 100, then 200, 400, 800 (Step 3.8c: cheaper curves, income x3)
+const UP_COST = { core: { base: 15, grow: 1.10 }, def: { base: 15, grow: 1.10 }, special: { base: 30, grow: 1.12 }, ab: { base: 100, grow: 2, off: 1 } };   // ab: rank 1 is free, rank 2 costs 100, then 200, 400, 800 (Step 3.8c: cheaper curves, income x3)
 // core: the same for every hero. HP/ATK: +per of THAT hero's base stat per level; DEF: +flat points per level
 const UP_CORE = {
   // Step 4c-4 rework: max = levels per ARC (the cap opens 10 more after each arc clear). HP +10% / ATK +12% of the hero's base per level. DEF is NOT a flat percent: each arc's 10 levels
-  // Step 4d-6a: DEF levels set the blocked SHARE directly: share = cap - (cap - base share) x 0.7^(levels/10); the cap is per role (ROLES[].defCap / mdefCap, only what UPGRADES give). DEF points = share/(1-share) x K.
+  // Step 4d-6c: DEF levels set the blocked SHARE directly and equally: share = base share + (cap - base share) x levels / (10 x DEF_ARCS); the cap is per role (ROLES[].defCap / mdefCap, only what UPGRADES give). DEF points = share/(1-share) x K.
   hp:  { name: 'HP',  stat: 'maxhp', per: .10, max: 10 },
   atk: { name: 'ATK', stat: 'atk',   per: .12, max: 10 },
   def: { name: 'DEF', stat: 'def',   per: 0,   max: 10, hybrid: true },   // a hybrid bundle: one purchase gives a level to BOTH Physical and Magical DEF (each side has its own - / +)
@@ -149,14 +149,14 @@ const GLOSSARY = [
   ['Threat', 'b', 'The higher it is, the more enemy attacks are aimed at that unit instead of its teammates.'],
 ];
 // Keyword colours (Step 4d-6b): words in descriptions get their colour from the TEXT: damage / ATK red, DEF and blocking blue, healing green, crit and combo gold, magic purple.
-const KW = [[/Physical DEF|Magical DEF|hybrid DEF|damage blocked|halve a hit|DEF|MDEF|block|Block/g, 'b'], [/crit damage|crit chance|crit|combo|Combo|Crit/g, 'y'], [/Magic Power|magic|Magic/g, 'm'], [/heals?|healing|lifesteal|Lifesteal|Spellvamp|shield|Shield/g, 'g'], [/damage|ATK|attack/g, 'r']];
+const KW = [[/Physical DEF|Magical DEF|hybrid DEF|damage blocked|halve a hit|DEF|MDEF|block|Block/g, 'b'], [/crit damage|crit chance|crit|combo|Combo|Crit/g, 'y'], [/Magic Power|magic|Magic/g, 'm'], [/[Hh]eals?|healing|lifesteal|Lifesteal|Spellvamp|shield|Shield|max HP|HP/g, 'g'], [/lose \d+% max HP|Costs? \d+% (?:of current |max )HP|[Dd]amage|ATK|attack/g, 'r']];
 const KW_RE = new RegExp('\\b(?:' + KW.map(k => k[0].source).join('|') + ')\\b', 'g'), kwCat = w => (KW.find(k => new RegExp('^(?:' + k[0].source + ')$').test(w)) || [])[1];
 const kw = html => String(html).replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => tag ? tag : txt.replace(KW_RE, w => `<span class="kw ${kwCat(w)}">${w}</span>`));
 const ROLES = {
   tank:     { n: 'Tank', compHp: 2, defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
   fighter:  { n: 'Fighter', compHp: 2.5, defCap: .45,  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
-  ranger:   { n: 'Ranger', defCap: .25,   shield: false, d: 'Glass cannon: high ATK, low HP and DEF.',                          base: { maxhp: 90, atk: 21, def: 6, mdef: 6, crit: .10 } },
-  assassin: { n: 'Assassin', defCap: .25, shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 6.5, mdef: 6.5, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
+  ranger:   { n: 'Ranger', defCap: .25,   shield: false, d: 'Glass cannon: high ATK, low HP and DEF.',                          base: { maxhp: 90, atk: 21, def: 3.2, mdef: 3.2, crit: .10 } },
+  assassin: { n: 'Assassin', defCap: .25, shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 3.2, mdef: 3.2, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
   mage:     { n: 'Mage', defCap: .25, mdefCap: .30,     shield: false, d: 'Fights with Magic Power: skills, magic penetration, spellvamp.',    base: { maxhp: 80, atk: 0, mp: 20, def: 4, mdef: 9, crit: .05, atype: 'mag' } },
   support:  { n: 'Support', defCap: .35,  shield: false, d: 'Keeps allies and itself up: shields, healing, resilience.',        base: { maxhp: 110, atk: 8, def: 8, mdef: 8, resil: .1, threat: 1.2 } },
 };
@@ -187,8 +187,8 @@ const STATS = [
 ];
 
 const HEROES = [
-  { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:6, mdef:6, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
-  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:6.5, mdef:6.5, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
+  { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
+  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
   { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:9, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
@@ -328,10 +328,10 @@ const RIDDLES = [
   { q: 'What has keys but opens no door?', a: 'A piano', w: ['A map', 'A lock'] },
   { q: 'What runs but never walks?', a: 'Water', w: ['A rabbit', 'A clock'] },
 ];
-const FORTUNE = { fight: 'a fight waits for you.', elite: 'something big and angry waits for you.', npc: 'a stranger waits, with something on their mind.', loot: 'there is treasure.', berries: 'there is sweet fruit by the road.',
+const FORTUNE = { fight: 'a fight waits for you.', pack: 'a group of creatures waits for you.', elite: 'something big and angry waits for you.', npc: 'a stranger waits, with something on their mind.', loot: 'there is treasure.', berries: 'there is sweet fruit by the road.',
   trap: 'danger! Watch your step.', nothing: 'nothing at all. A quiet moment.', place: 'a strange place, where you must choose.', boss: 'a great shadow.', boss0: 'a great shadow. The Boar King, and his raiders.' };
 const HINTS = { fight: ['Deep claw marks cut across the road, still fresh.', 'The grass ahead is trampled flat. Something big stood here.'],
-  elite: ['A tree is snapped in half beside the road. Something very big did that.'], npc: ['Fresh footprints, and a dropped hat. Someone is nearby.', 'A small fire still smokes by the road. Someone was just here.'],
+  pack: ['Many tracks cross the road here. A whole group passed by.'], elite: ['A tree is snapped in half beside the road. Something very big did that.'], npc: ['Fresh footprints, and a dropped hat. Someone is nearby.', 'A small fire still smokes by the road. Someone was just here.'],
   loot: ['A single coin glitters in the dust, as if dropped in a hurry.', 'Something shiny lies half-buried ahead.'], berries: ['Seeds and fruit peels are scattered along the road.'],
   trap: ['The dirt ahead looks oddly smooth. Too smooth.', 'A frayed rope hangs from a branch, swaying.'], nothing: ['The tracks go in circles, then simply stop.', 'Only wind, and the sound of your own steps.'],
   place: ['The road ahead looks... different. Hard to say how.'], boss: ['The ground trembles.'], boss0: ['The ground trembles. Burned fences line the road: the Boar King is close.', 'Smoke hangs over the road ahead, and somewhere a great voice laughs.'] };

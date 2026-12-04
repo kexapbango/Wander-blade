@@ -266,7 +266,7 @@ const Scene = (() => {
         ctx.globalAlpha = e.alpha;
         ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + e.x * k, feet, 72 * e.sc * k * (e.boss ? 1.3 : 1), 14 * k, 0, 0, 7); ctx.fill();
         drawF(e.fx, e.anim, e.animT, e.loop, ex, feet, e.flip, e.sc, e.flash > 0 ? e.flash / .15 * .6 : 0, e.ov);
-        if (e.alpha > .5 && !e.dying && !e.npc) hpBar(ebx, feet, e.hpNow, e.hpMax, e.boss ? '#ff5a5a' : '#ff8a5a', e.boss || e.elite ? e.name : '', e.boss);
+        if (e.alpha > .5 && !e.dying && !e.fell && !e.npc) hpBar(ebx, feet, e.hpNow, e.hpMax, e.boss ? '#ff5a5a' : '#ff8a5a', e.boss || e.elite ? e.name : '', e.boss);
         ctx.globalAlpha = 1;
       }
     }
@@ -390,6 +390,7 @@ const Scene = (() => {
         if (enemy) { const e = enemy; e.hurtT = Math.max(0, e.hurtT - fdt); e.flash = Math.max(0, e.flash - fdt); e.kb *= Math.exp(-fdt * 14);
           if (e.dying) { e.deadT += fdt; e.act = null; e.anim = 'die'; e.animT = e.deadT; e.loop = false; const hold = adur(e.fx, 'die') + .35;
             if (e.deadT > hold) e.alpha = Math.max(0, 1 - (e.deadT - hold) / .5); if (!e.alpha) { enemy = null; minions = {}; raiders = []; } }
+          else if (e.fell) { e.deadT += fdt; e.act = null; e.anim = 'die'; e.animT = e.deadT; e.loop = false; }       // a pack leader that fell: lies there until the last helper is down
           else if (e.act) stepAct(e, fdt);
           else if (e.go) { const g = e.go; e.wx += g.dir * 150 * fdt; e.x = 0; e.flip = g.dir > 0; e.anim = Rig.has(e.fx, 'walk') ? 'walk' : 'idle'; e.animT = animT * 1.5; e.loop = true;   // walks in / out (visitors)
             if (g.fast) { e.wx += g.dir * 190 * fdt; if (Rig.has(e.fx, 'run')) e.anim = 'run'; }      // walkOut(true): runs away
@@ -441,6 +442,7 @@ const Scene = (() => {
     turnHostile(maxhp) { if (enemy) { enemy.npc = false; enemy.hpNow = enemy.hpMax = maxhp; } },     // a friendly-looking creature turns out to be an enemy
     greet(secs) { return mkPromise(res => { if (!enemy) return res(); enemy.emote = { t: 0, len: secs || 1.2, res }; }); },
     say(text, who, dur) { who = who || 'enemy'; for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].who === who) bubbles.splice(i, 1); bubbles.push({ text, who, t: 0, dur: dur || 3 }); },
+    leaderDown() { if (enemy) { enemy.fell = true; enemy.deadT = 0; } },        // the leader of a pack falls (helpers keep fighting)
     killEnemy() { if (enemy) { enemy.dying = true; enemy.deadT = 0; } for (const m of Object.values(minions)) if (!m.dying) { m.dying = true; m.deadT = 0; } },
     // ---- minions (Step 3.10c). d = { fx, sc, off, hp, max }: appears next to the boss (fades in)
     addMinion(slot, d) { minions[slot] = Object.assign(mkF(), { slot, fx: d.fx, sc: d.sc || 1, off: d.off || 235, dy: d.dy || 0, seed: Math.random() * 6, flash: 0, alpha: 0, dying: false, deadT: 0, minion: true, hpNow: d.hp, hpMax: d.max }); },

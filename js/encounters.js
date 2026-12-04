@@ -218,7 +218,7 @@ async function place(force) {
 function valkPlan() {
   const st = run.story; if (!st || st.done || run.day !== st.day) return;
   const idx = run.plan.map((n, i) => i).filter(i => ['npc', 'place', 'nothing'].includes(run.plan[i].real));
-  const any = run.plan.map((n, i) => i).filter(i => !['boss', 'fight', 'elite'].includes(run.plan[i].real));
+  const any = run.plan.map((n, i) => i).filter(i => !['boss', 'fight', 'elite', 'pack'].includes(run.plan[i].real));
   const pool = idx.length ? idx : any; if (pool.length) run.plan[pick(pool)].real = 'valk';
 }
 async function valkMeet() {

@@ -15,7 +15,7 @@ const T = {
   GROUND_IDLE: .62, GROUND_RUN: .47,
   ARC_DAYS: [[3, 6], [5, 10], [6, 12]],   // arc length is random (min..max days, inclusive), rolled per run, per arc (index = stage); looped arcs reuse it
   // what a '?' node turns out to be (weights). quiet = nothing happens. Guardrails per day are in planDay().
-  ENC: { fight: 28, npc: 22, loot: 10, berries: 6, trap: 6, elite: 5, nothing: 11, place: 12 },   // place = Step 3.9: nobody talks (crossroads, bridge, well...)
+  ENC: { fight: 28, pack: 5, npc: 22, loot: 10, berries: 6, trap: 6, elite: 5, nothing: 11, place: 12 },   // place = Step 3.9: nobody talks (crossroads, bridge, well...)
   RECENT_N: 3, LUCKY: .03,   // the same role/place never shows twice within the last RECENT_N; 3% of coin rewards are Lucky (x3)
   DAY_MIN_FIGHTS: 2, DAY_MIN_NPC: 1, DAY_MAX_ELITE: 1, MAX_SAME_IN_ROW: 2,
   XP_MUL: 1.5,
@@ -57,9 +57,9 @@ const upOf = (hid, key) => {                    // b = levels bought, u = levels
 const upLocked = () => !!run;                    // Step 3.8b: while a run is active (adventuring OR resting) you can buy, but not switch levels off/on
 const kNow = () => T.DEF_K * Math.pow(T.K_ARC, S.arc || 0);             // K of the arc being played: x1.5 per arc (enemy DEF grows with it)
 const coreCap = () => 10 * ((S.arc || 0) + 1);                             // core levels you may own: 10 per arc (clearing an arc opens the next 10)
-const DEF_Q = .70;                                                        // 4d-6a: every 10 DEF levels close 30% of the gap to the role cap
-function defLv(base, L, cap) {                                            // blocked share after L levels: cap - (cap - base share) x Q^(L/10); returned as DEF points in the current K
-  const s0 = base / (base + T.DEF_K), c = Math.max(cap, s0), s = c - (c - s0) * Math.pow(DEF_Q, L / 10); return s / (1 - s) * kNow();
+const DEF_ARCS = 10;                                                      // 4d-6c: the role cap is reached after this many arcs (10 DEF levels each); every level gives the same blocked %
+function defLv(base, L, cap) {                                            // blocked share after L levels: base share + (cap - base share) x L / (10 x DEF_ARCS); returned as DEF points in the current K
+  const s0 = base / (base + T.DEF_K), c = Math.max(cap, s0), s = Math.min(c, s0 + (c - s0) * L / (10 * DEF_ARCS)); return s / (1 - s) * kNow();
 }
 function heroBase(h = hero()) {                 // base stats + Upgrade tab (core % of this hero's base, then its specials)
   const p = Object.assign({}, HERO_BASE, (ROLES[h.role] || {}).base, h.base);
@@ -118,7 +118,7 @@ const ICON = {
   boss:  '<svg viewBox="0 0 20 20"><path d="M10 2a7 7 0 00-7 7c0 2.5 1.3 4.2 3 5v3h8v-3c1.7-.8 3-2.5 3-5a7 7 0 00-7-7zM7 8.5a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2zm6 0a1.6 1.6 0 110 3.2 1.6 1.6 0 010-3.2z"/></svg>',
 };
 ICON.elite = ICON.boss;
-const kindIcon = r => r === 'fight' || r === 'elite' || r === 'boss' || r === 'npc' || r === 'nothing' ? r : r === 'loot' ? 'loot' : 'event';
+const kindIcon = r => r === 'fight' || r === 'pack' || r === 'elite' || r === 'boss' || r === 'npc' || r === 'nothing' ? r : r === 'loot' ? 'loot' : 'event';
 function drawTrack() {
   if (!run) return; const p = stats();
   $('tDay').textContent = run.day; $('day').textContent = run.day;
@@ -207,7 +207,7 @@ function planDay() {
   const keys = Object.keys(T.ENC), tot = keys.reduce((s, k) => s + T.ENC[k], 0);
   const roll = () => { let x = Math.random() * tot; for (const k of keys) if ((x -= T.ENC[k]) < 0) return k; return keys[0]; };
   const okDay = d => { const c = k => d.filter(r => r === k).length;
-    if (c('fight') + c('elite') < T.DAY_MIN_FIGHTS || c('npc') < T.DAY_MIN_NPC || c('elite') > T.DAY_MAX_ELITE) return false;
+    if (c('fight') + c('elite') + c('pack') < T.DAY_MIN_FIGHTS || c('npc') < T.DAY_MIN_NPC || c('elite') > T.DAY_MAX_ELITE) return false;
     for (let i = T.MAX_SAME_IN_ROW; i < d.length; i++) if (d.slice(i - T.MAX_SAME_IN_ROW, i + 1).every(r => r === d[i])) return false;
     return true; };
   let d; for (let i = 0; i < 500; i++) { d = Array.from({ length: n }, roll); if (okDay(d)) break; }
@@ -236,7 +236,7 @@ const reduceT = (atk, pd, md, type, pen) => type === 'mag' ? reduce(atk, md, pen
 const DMG_COL = { phys: '#ff6b6b', mag: '#b57bff', hyb: '#e58bd8' };
 
 async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step / Parry): no shot count, no combo, no extras
-  if (DBG.win) { DBG.win = false; e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
+  if (DBG.win) { DBG.win = false; e.hp = 0; (e.mins || []).forEach(m => { if (m.group) m.hp = 0; }); Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
   let atk = (p.atype === 'mag' ? p.mp : p.atype === 'hyb' ? p.atk + p.mp : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = penOf(p, p.atype), miss = false, copy = 0;      // Archmage: x0.5
   if (p.sbash) atk += (.1 + .1 * p.sbash) * (p.def + p.mdef);       // Shield Bash: 20/30/40% of EACH defense (Physical and Magical) is added to ATK (total 40/60/80% of the two)
   if (p.resolve && p.resolve.bonus) atk += p.resolve.bonus * (p.def + p.mdef) * (1 + st.resolve * p.resolve.def);      // Iron Resolve rank 5: +10% of DEF and MDEF as damage
@@ -255,7 +255,7 @@ async function heroAttack(e, p, st, free) {        // free = {mul}: a counter sh
     if (p.dice) { const r = 1 + Math.floor(Math.random() * 6); if (r === 6) { atk *= 3; Scene.float('Six!', '#ffd23f', 'hero'); } else if (r === 1) miss = true; }   // Loaded Dice
   }
   const crit = !miss && (charged || Math.random() < p.crit); if (crit) atk *= p.critDmg;
-  const t = (e.mins || []).find(m => m.hp > 0) || e, id = t.id || 'enemy', hp0 = t.hp;      // a living minion is always the target first (decoy), then the boss
+  const t = pickFoe(e), id = t.id || 'enemy', hp0 = t.hp;      // boss fights: a living minion is the target first (decoy); packs: every enemy by its threat
   if (miss) { await sc(Scene.attack('hero', t.off || 0)); Scene.float('Miss!', '#9fe3ff', id); GSFX('jump'); }
   else {
     let dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), t.def, t.mdef, p.atype, pen) * (p.execute && t === e && e.hp < e.maxhp * .5 ? 1 + p.execute : 1))) + copy;      // Finisher: +120% below half HP
@@ -264,14 +264,15 @@ async function heroAttack(e, p, st, free) {        // free = {mul}: a counter sh
     if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
     Scene.float(dmg + (crit ? '!' : ''), crit ? '#ffd23f' : '#ffffff', id, crit);
     if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
+    await reap(e);
     if (p.steal) { heal(dmg * p.steal, p); showStats(); }
     if (p.execute && t === e && e.hp <= 0 && hp0 < e.maxhp * .25) {      // Finisher: a kill below 25% HP heals 10% max HP and drops extra coins
       heal(p.maxhp * .1, p); const x = Math.max(1, Math.round(e.coin * .5)); gain(x, 0); Scene.float('Finisher! +' + x, '#ffd23f', 'hero'); showStats();
     }
   }
-  if (!free && e.hp > 0 && !p.bloodPact) {                           // skill cards: on a crit, then every Nth normal attack
-    if (crit) for (const [sid, d] of SKS(p)) if (d.trig.crit && e.hp > 0) await castSkill(e, p, st, sid);
-    for (const [sid, d] of SKS(p)) if (d.trig.atk && st.attacks % d.trig.atk === 0 && e.hp > 0) await castSkill(e, p, st, sid);
+  if (!free && alive(e) && !p.bloodPact) {                           // skill cards: on a crit, then every Nth normal attack
+    if (crit) for (const [sid, d] of SKS(p)) if (d.trig.crit && alive(e)) await castSkill(e, p, st, sid);
+    for (const [sid, d] of SKS(p)) if (d.trig.atk && st.attacks % d.trig.atk === 0 && alive(e)) await castSkill(e, p, st, sid);
   }
 }
 // ---------- skill engine (Step 4b Stages B + C): same rules as the sim (tools/balance_sim.js cast()). No animations yet: a label on the hero + damage numbers ----------
@@ -285,9 +286,10 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
   const wh = opt.who || 'hero';
   if (p.castCost && !opt.who) { S.hp = Math.max(1, S.hp - S.hp * p.castCost); showStats(); }                            // Overclock: each cast costs HP
   Scene.float(d.n + '!', col, wh); GSFX('magic'); await wait(220);
-  if (d.mul) for (let i = 0; i < (d.times || 1) && e.hp > 0; i++) {
-    const living = (e.mins || []).filter(x => x.hp > 0), tgs = d.area ? living.concat([e]) : [living[0] || e];
-    for (const t of tgs) {
+  const hitL = [];       // the enemies this cast hit (burn / poison / slow / stun go to them)
+  if (d.mul) for (let i = 0; i < (d.times || 1) && alive(e); i++) {
+    const living = (e.mins || []).filter(x => x.hp > 0), tgs = e.pack ? (d.area ? aliveFoes(e) : [pickFoe(e)]) : d.area ? living.concat([e]) : [living[0] || e];
+    for (const t of tgs) { if (!hitL.includes(t)) hitL.push(t);
       const tid = t.id || 'enemy', dm = Math.max(1, Math.round(reduceT(Math.max(p.atk, p.mp) * d.mul * m * rnd(.9, 1.1), t.def * (1 - ign), t.mdef * (1 - ign), d.type || 'mag', 0)));
       t.hp -= dm; Scene.hurt(tid, false); GSFX('bump');
       if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
@@ -295,20 +297,23 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
       if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
       if (d.drain || p.vamp) { heal(dm * ((d.drain || 0) + (p.vamp || 0)), p); showStats(); }      // Spellvamp (stat) + the skill's own drain
     }
+    await reap(e);
     if (i < (d.times || 1) - 1) await wait(130);
   }
   if (d.heal) { const h = Math.round(p.maxhp * d.heal * m); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); showStats(); }
   if (d.shield) { st.shield = (st.shield || 0) + p.maxhp * d.shield * m; Scene.float('Shield!', col, 'hero'); }
-  if (e.hp > 0) {
-    if (d.dot) addDot(st, { pct: d.dot.pct * m, left: d.dot.n, col }, id === 'venom' ? 'Poisoned' : 'Burning');
-    if (d.slow) { st.slowK = d.slow.k; st.slowLeft = d.slow.n; Scene.float('Slowed', col, 'enemy'); }
-    if (d.stun) { st.stun = Math.max(st.stun, d.stun); Scene.float('Stunned!', col, 'enemy', true); }
+  if (e.pack && !hitL.length && (d.dot || d.slow || d.stun)) hitL.push(pickFoe(e));
+  for (const t of e.pack ? hitL.filter(x => x.hp > 0) : alive(e) ? [e] : []) {          // status effects: every enemy has its own (packs); the leader's live in st
+    const fs = foeFs(t, st, e), tid = t.id || 'enemy';
+    if (d.dot) addDot(fs, { pct: d.dot.pct * m, left: d.dot.n, col }, id === 'venom' ? 'Poisoned' : 'Burning', tid);
+    if (d.slow) { fs.slowK = d.slow.k; fs.slowLeft = d.slow.n; Scene.float('Slowed', col, tid); }
+    if (d.stun) { fs.stun = Math.max(fs.stun || 0, d.stun); Scene.float('Stunned!', col, tid, true); }
   }
   if (d.resetCd) for (const x in st.cd) st.cd[x] = Math.max(0, cdEff(SK_ALL[x], p) - 1);                   // Tempest: every cooldown is ready next round
   if (p.manaSponge && !opt.who) { heal(p.maxhp * p.manaSponge, p); showStats(); }                                         // Mana Sponge
   if (p.spellblade && !opt.who) st.spell = true;                                                                          // Spellblade
-  if (p.echo && !opt.echo && e.hp > 0) await castSkill(e, p, st, id, { echo: true, triggered: true });        // Echo: casts twice, the second does not retrigger
-  if (!opt.triggered && !p.bloodPact) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && e.hp > 0 && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
+  if (p.echo && !opt.echo && alive(e)) await castSkill(e, p, st, id, { echo: true, triggered: true });        // Echo: casts twice, the second does not retrigger
+  if (!opt.triggered && !p.bloodPact) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && alive(e) && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
   await wait(180);
 }
 async function roundStart(e, p, st, turn) {         // start of each round: Inferno Ground, Time Stop (once per fight)
@@ -319,16 +324,16 @@ async function roundStart(e, p, st, turn) {         // start of each round: Infe
   }
   if (p.bloodPact) return;
   for (const [id, d] of SKS(p)) {
-    if (d.trig.fight && !st.once[id] && e.hp > 0) { st.once[id] = 1; await castSkill(e, p, st, id); }
-    if (d.trig.round && e.hp > 0) await castSkill(e, p, st, id);
+    if (d.trig.fight && !st.once[id] && alive(e)) { st.once[id] = 1; await castSkill(e, p, st, id); }
+    if (d.trig.round && alive(e)) await castSkill(e, p, st, id);
   }
 }
 async function cdStage(e, p, st) {                  // "every N rounds" skills use a cooldown counter per skill (so Tempest can reset them). Blood Pact: no cooldowns, one cast a round for 4% max HP
   const l = SKS(p).filter(([, d]) => d.trig.atk || d.trig.cd || d.trig.crit || d.trig.round);
   if (p.bloodPact) { if (!l.length || S.hp <= 1) return; const [id] = l[st.pact++ % l.length]; S.hp = Math.max(1, S.hp - p.maxhp * .04); showStats(); await castSkill(e, p, st, id); return; }
-  for (const [id, d] of SKS(p)) if (d.trig.cd && e.hp > 0) { st.cd[id] = (st.cd[id] || 0) + 1; if (st.cd[id] >= cdEff(d, p)) { st.cd[id] = 0; await castSkill(e, p, st, id); } }
+  for (const [id, d] of SKS(p)) if (d.trig.cd && alive(e)) { st.cd[id] = (st.cd[id] || 0) + 1; if (st.cd[id] >= cdEff(d, p)) { st.cd[id] = 0; await castSkill(e, p, st, id); } }
 }
-async function avoidTrig(e, p, st) { if (p.bloodPact) return; for (const [id, d] of SKS(p)) if (d.trig.avoid && e.hp > 0) await castSkill(e, p, st, id); }     // Vine Lash: on a dodge or block
+async function avoidTrig(e, p, st) { if (p.bloodPact) return; for (const [id, d] of SKS(p)) if (d.trig.avoid && alive(e)) await castSkill(e, p, st, id); }     // Vine Lash: on a dodge or block
 async function lowTrig(e, p, st) {                  // Divine Shield: once, below 40% HP
   if (p.bloodPact || S.hp <= 0) return;
   for (const [id, d] of SKS(p)) if (d.trig.low && !st.once[id] && S.hp < p.maxhp * d.trig.low) { st.once[id] = 1; await castSkill(e, p, st, id); }
@@ -341,14 +346,38 @@ async function tryDeath(e, p, st) {                 // the hero fell: Phoenix Re
 }
 // burn / poison (Step 4d-3b): each cast adds a stack worth a % of the enemy's MAX HP per round. Up to 5 stacks (a new one replaces the oldest), half damage on bosses,
 // cut by the enemy's Magic DEF (your Magic Penetration applies), never crits.
-function addDot(st, dot, label) {
+function addDot(st, dot, label, tid = 'enemy') {
   if (st.dots.length >= 5) { st.dots.sort((a, b) => a.left - b.left); st.dots.shift(); }
-  st.dots.push(dot); Scene.float(label + (st.dots.length > 1 ? ' x' + st.dots.length : ''), dot.col, 'enemy');
+  st.dots.push(dot); Scene.float(label + (st.dots.length > 1 ? ' x' + st.dots.length : ''), dot.col, tid);
 }
-async function tickDot(e, p, st) {
-  let dm = 0; for (const d of st.dots) { dm += reduce(e.maxhp * d.pct * (e.boss ? .5 : 1), e.mdef || 0, p.mpen); d.left--; }
-  st.dots = st.dots.filter(d => d.left > 0); dm = Math.max(1, Math.round(dm)); e.hp -= dm;
-  Scene.hurt('enemy', false); Scene.enemyHp(e.hp, e.maxhp); Scene.float(dm, st.dots.length ? st.dots[0].col : '#ff8a3d', 'enemy'); await wait(260);
+const hasDots = (e, st) => (e.pack ? aliveFoes(e) : [e]).some(u => foeFs(u, st, e).dots.length);
+async function tickDot(e, p, st) {      // burn / poison on every enemy that has stacks (bosses: only the boss itself)
+  for (const t of e.pack ? aliveFoes(e) : [e]) {
+    const fs = foeFs(t, st, e); if (!fs.dots.length) continue;
+    const tid = t.id || 'enemy'; let dm = 0; for (const d of fs.dots) { dm += reduce(t.maxhp * d.pct * (t.boss ? .5 : 1), t.mdef || 0, p.mpen); d.left--; }
+    fs.dots = fs.dots.filter(d => d.left > 0); dm = Math.max(1, Math.round(dm)); t.hp -= dm;
+    Scene.hurt(tid, false); if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
+    Scene.float(dm, fs.dots.length ? fs.dots[0].col : '#ff8a3d', tid); await wait(260);
+    if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`The ${t.name} falls!`, 'good'); }
+    await reap(e);
+  }
+}
+// ---------- groups (Step 4c-5c): a "pack" fight has a leader (e) and up to 2 helpers (e.mins, group:true); every enemy has its own HP / threat / burn / slow / stun (helpers: u.fs, the leader: st) ----------
+const aliveFoes = e => [e].concat(e.mins || []).filter(u => u.hp > 0);
+const alive = e => e.hp > 0 || !!(e.pack && (e.mins || []).some(m => m.hp > 0));         // the fight goes on while any enemy stands (a pack)
+const foeFs = (t, st, e) => t === e ? st : (t.fs || st);                                     // where an enemy keeps its status effects
+function pickFoe(e) {                                                                         // who your hits land on: packs by threat; boss fights: a living minion first
+  if (!e.pack) return (e.mins || []).find(m => m.hp > 0) || e;
+  const l = aliveFoes(e); let r = Math.random() * l.reduce((s, u) => s + (u.threat || 1), 0);
+  return l.find(u => (r -= (u.threat || 1)) < 0) || l[l.length - 1];
+}
+async function reap(e) { if (e.pack && e.hp <= 0 && !e.fell) { e.fell = true; Scene.leaderDown(); log(`${e.name} goes down!`, 'good'); await wait(250); } }       // the leader falls but stays lying there until the last helper is down
+function makePack() {
+  const pool = stage(S.arc).pool, e = makeEnemy(pick(pool), 'fight'), n = Math.random() < .6 ? 1 : 2;
+  e.pack = true; e.intro = `${e.name} and ${n} more block the road!`;
+  e.packUnits = Array.from({ length: n }, (_, slot) => { const u = makeEnemy(pick(pool), 'fight');
+    return { id: 'min' + slot, slot, name: u.name, fx: u.fx, sc: 1, off: Scene.laneOff(slot), dy: Scene.laneDy(slot), hp: u.hp, maxhp: u.maxhp, atk: u.atk, def: u.def, mdef: u.mdef, dtype: u.dtype, mul: 1, combo: u.combo, xp: u.xp, coin: u.coin, threat: 1, group: true, fs: { dots: [], stun: 0, slowK: 0, slowLeft: 0 } }; });
+  return e;
 }
 // Crowd control on YOU (Step 4d-3b): stun = lose your next turn (Resilience can resist it); frozen = lose your next turn, ignores Resilience; suppress = no skills for n rounds, ignores Resilience
 async function heroCC(p, st, type, n) {
@@ -367,11 +396,11 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
     if (p.shadow) {                                                                          // Shadow Step (Knife Scout): 1-4 free counter knives after every dodge
       await wait(250); Scene.float('Shadow Step!', '#c9a8ff', 'hero');
       const kn = p.shadow.lo + Math.floor(Math.random() * (p.shadow.hi - p.shadow.lo + 1));
-      for (let i = 0; i < kn && e.hp > 0; i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul }); }
+      for (let i = 0; i < kn && alive(e); i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul }); }
     }
     await avoidTrig(e, p, st);
     return; }
-  const raw = src.atk * (src.mul || 1) * (st.slowLeft > 0 ? 1 - st.slowK : 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? 1 + st.resolve * p.resolve.def : 1; let dmg = reduceT(raw, p.def * rd, p.mdef * rd, et, 0) * p.dmgTaken * (1 - p.dr);      // rd = Iron Resolve stacks (% of his DEF); p.dr = Damage Reduction
+  const raw = src.atk * (src.mul || 1) * ((src.fs || st).slowLeft > 0 ? 1 - (src.fs || st).slowK : 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? 1 + st.resolve * p.resolve.def : 1; let dmg = reduceT(raw, p.def * rd, p.mdef * rd, et, 0) * p.dmgTaken * (1 - p.dr);      // rd = Iron Resolve stacks (% of his DEF); p.dr = Damage Reduction
   if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
   const blocked = Math.random() < p.block; if (blocked) dmg *= .5;                         // Block (Blade Warden special)
   if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
@@ -402,7 +431,7 @@ async function compTurn(e, p, st, a) {       // the Companion's turn: Healer men
   if (a.v === 0) { const h = Math.round(a.max * .02); a.hp = Math.min(a.max, a.hp + h); if (run && run.comp) run.comp.hp = a.hp; Scene.allyHp(a.slot, a.hp, a.max); Scene.float('+' + h, '#7be07b', 'ally' + a.slot); return; }
   const ids = Object.keys(p.sk || {}).filter(id => SK_ALL[id] && p.sk[id] > 0);
   if (ids.length) return castSkill(e, p, st, pick(ids), { who: 'ally' + a.slot, pow: .5, echo: true, triggered: true });
-  a.atk = Math.max(p.atk, p.mp) * .2; return allyAttack((e.mins || []).find(m => m.hp > 0) || e, a);
+  a.atk = Math.max(p.atk, p.mp) * .2; return allyAttack(pickFoe(e), a);
 }
 async function enemyAttackAlly(e, a, src, who) {     // the enemy (or a minion) runs to the ally (past the hero) and hits it
   src = src || e; who = who || 'enemy';
@@ -449,7 +478,8 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   if (planted) { Scene.turnHostile(e.maxhp); log(e.intro, 'warn'); }
   else { Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : ''); await sc(Scene.approach()); }
   Scene.setWalking(false); await wait(450);
-  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0, dots: [], skip: 0, supp: 0, ccName: 'Stunned', stun: 0, slowK: 0, slowLeft: 0, cd: {}, once: {}, shield: 0, taken: 0, t: 0, counter: false, spell: false, copy: 0, pact: 0 }, mins = []; e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
+  for (const u of e.packUnits || []) Scene.addMinion(u.slot, { fx: u.fx, sc: u.sc, off: u.off, dy: u.dy, hp: u.hp, max: u.maxhp });       // the helpers of a pack
+  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0, dots: [], skip: 0, supp: 0, ccName: 'Stunned', stun: 0, slowK: 0, slowLeft: 0, cd: {}, once: {}, shield: 0, taken: 0, t: 0, counter: false, spell: false, copy: 0, pact: 0 }, mins = (e.packUnits || []).slice(); e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
   if (p.underdog && (e.boss || e.elite)) { const k = 1 + p.underdog; p.atk *= k; p.def *= k; p.mdef *= k; Scene.float('Underdog!', '#ffd23f', 'hero'); }      // Underdog: +25% ATK and DEF against bosses and elites
   for (let i = 0; i < (p.coinToss || 0); i++) { if (Math.random() < .5) { p.atk *= 1.5; Scene.float('Heads! +50% ATK', '#ffd23f', 'hero'); } else { p.def *= 1.5; p.mdef *= 1.5; Scene.float('Tails! +50% DEF', '#9fd0ff', 'hero'); } await wait(300); }      // Coin Toss
   if (p.arc && p.arc.id === 'ward') { const sh = [.15, .25, 0][p.arc.v]; if (sh) { st.shield += p.maxhp * sh; Scene.float('Ward!', '#8fe08f', 'hero'); } }      // Verdant Ward: opening shield
@@ -458,21 +488,22 @@ async function fightCore(e, planted, team) {        // planted = the creature is
     if (DBG.cc) { const t = DBG.cc; DBG.cc = null; await heroCC(p, st, t, 1); }       // debug: stun / freeze / suppress me
     const lost = st.skip > 0; if (lost) { st.skip--; Scene.float(st.ccName + ': turn lost', '#ffd23f', 'hero'); await wait(450); }      // Stunned / Frozen: you skip your turn
     // your turn: normal hits, each can start a combo chain (Overdrive / Hourglass: every 2nd round you get the whole turn twice)
-    for (let x = 0; x < (lost ? 0 : p.overdrive && (turn + 1) % p.overdrive === 0 ? 2 : 1) && e.hp > 0; x++) {
+    for (let x = 0; x < (lost ? 0 : p.overdrive && (turn + 1) % p.overdrive === 0 ? 2 : 1) && alive(e); x++) {
       if (x) { Scene.float('Extra turn!', '#ffd23f', 'hero'); await wait(300); }
-      for (let h = 0; h < p.hits && e.hp > 0; h++) {
+      for (let h = 0; h < p.hits && alive(e); h++) {
         await heroAttack(e, p, st);
-        for (let c = 0; e.hp > 0 && c < p.comboMax && Math.random() < p.combo; c++) { await wait(200); Scene.float('Combo!', '#7fd8ff', 'hero'); await heroAttack(e, p, st); }
+        for (let c = 0; alive(e) && c < p.comboMax && Math.random() < p.combo; c++) { await wait(200); Scene.float('Combo!', '#7fd8ff', 'hero'); await heroAttack(e, p, st); }
         if (h < p.hits - 1) await wait(220);
       }
     }
-    if (e.hp > 0 && !lost) await cdStage(e, p, st);
-    if (e.hp > 0 && !lost && p.arc && p.arc.id === 'mark' && (turn + 1) % 4 === 0) await markStrike(e, p, st);                                                                   // "every N rounds" skills
+    if (alive(e) && !lost) await cdStage(e, p, st);
+    if (alive(e) && !lost && p.arc && p.arc.id === 'mark' && (turn + 1) % 4 === 0) await markStrike(e, p, st);                                                                   // "every N rounds" skills
     if (p.drain) { S.hp = Math.max(1, S.hp - p.maxhp * p.drain); showStats(); }                                // Borrowed Power: costs life every round, never kills
-    if (p.reaper && !e.boss && e.hp > 0 && e.hp < e.maxhp * .25) { e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float("Reaper's Mark!", '#c58bff', 'enemy', true); GSFX('magic'); await wait(400); }
-    if (e.hp <= 0) break;
-    for (const a of team) { if (a.down || e.hp <= 0) continue; await wait(200); if (a.comp) await compTurn(e, p, st, a); else await allyAttack(mins.find(m => m.hp > 0) || e, a); }       // allies hit once each, after you; minions first
-    if (e.hp <= 0) break;
+    if (p.reaper && !e.boss && alive(e) && e.hp < e.maxhp * .25) { e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float("Reaper's Mark!", '#c58bff', 'enemy', true); GSFX('magic'); await wait(400); }
+    await reap(e);
+    if (!alive(e)) break;
+    for (const a of team) { if (a.down || !alive(e)) continue; await wait(200); if (a.comp) await compTurn(e, p, st, a); else await allyAttack(pickFoe(e), a); }       // allies hit once each, after you; minions first
+    if (!alive(e)) break;
     // minions (e.abil.minions): one is called each time the boss HP falls under the next threshold (one per round); it stands next to the boss and hits every round
     const mn = e.abil && e.abil.minions, mu = mn ? mn.units.filter(u => !u.ally || team.length) : [];       // units flagged `ally` only come when you fight with an ally
     if (mn && e.minUsed < mu.length && e.hp < e.maxhp * mn.at[e.minUsed]) {
@@ -486,34 +517,43 @@ async function fightCore(e, planted, team) {        // planted = the creature is
     if (ab && ab.enrage && !e.enraged && e.hp < e.maxhp * ab.enrage.at) { e.enraged = true; e.atk *= 1 + ab.enrage.atk; Scene.float('Enraged!', '#ff6b3d', 'enemy', true); log(`${e.name} is enraged!`, 'warn'); GSFX('magic'); await wait(500); }
     const heavy = ab && ab.heavy && (turn + 1) % ab.heavy.every === 0;
     if (heavy) { Scene.float('Winds up...', '#ffb27f', 'enemy', true); log(`${e.name} winds up for a heavy blow!`, 'warn'); await wait(700); e.mul = ab.heavy.mul; }
-    if (st.dots.length) { await tickDot(e, p, st); if (e.hp <= 0) break; }       // burn / poison
+    if (hasDots(e, st)) { await tickDot(e, p, st); if (!alive(e)) break; }       // burn / poison
     await wait(T.TURN_MS);
     // enemy turn (some enemies combo too); every hit picks its own target
-    if (st.stun > 0) { st.stun--; e.mul = 1; Scene.float('Stunned!', '#ffd23f', 'enemy'); await wait(400); }       // the enemy (and its minions) lose this turn
+    if (e.pack) {                                                                                        // a pack: every enemy acts on its own (own stun, own slow, own combo)
+      for (const u of aliveFoes(e)) { if (S.hp <= 0) break; const fs = foeFs(u, st, e), uid = u.id || 'enemy';
+        if (fs.stun > 0) { fs.stun--; u.mul = 1; Scene.float('Stunned!', '#ffd23f', uid); await wait(350); continue; }
+        if (u !== e) await wait(200);
+        await enemyHit(e, p, st, team, u, uid); u.mul = 1;
+        if (S.hp > 0 && u.hp > 0 && Math.random() < (u.combo || 0)) { await wait(200); Scene.float('Combo!', '#ffb27f', uid); await enemyHit(e, p, st, team, u, uid); }
+      }
+      for (const u of aliveFoes(e)) if (u.fs && u.fs.slowLeft > 0) u.fs.slowLeft--;
+    }
+    else if (st.stun > 0) { st.stun--; e.mul = 1; Scene.float('Stunned!', '#ffd23f', 'enemy'); await wait(400); }       // the enemy (and its minions) lose this turn
     else {
     if (ab && ab.cc && (turn + 1) % ab.cc.every === 0) await heroCC(p, st, ab.cc.type, ab.cc.n || 1);       // boss ability data: cc:{type:'stun'|'frozen'|'suppress', every:N, n}
     await enemyHit(e, p, st, team); e.mul = 1;
     if (S.hp > 0 && e.hp > 0 && Math.random() < e.combo) { await wait(200); Scene.float('Combo!', '#ffb27f', 'enemy'); await enemyHit(e, p, st, team); }
-    for (const m of mins) { if (m.hp <= 0 || S.hp <= 0 || e.hp <= 0) continue; await wait(200); await enemyHit(e, p, st, team, m, m.id); }       // each living minion hits once, picking its own target
+    for (const m of mins) { if (m.hp <= 0 || S.hp <= 0 || !alive(e)) continue; await wait(200); await enemyHit(e, p, st, team, m, m.id); }       // each living minion hits once, picking its own target
     }
     if (st.slowLeft > 0) st.slowLeft--;
     if (st.supp > 0) st.supp--;
     if (S.hp <= 0 && !(await tryDeath(e, p, st))) break;       // Phoenix Rebirth / Last Word can save you
-    if (e.hp <= 0) break;
+    if (!alive(e)) break;
     await wait(T.TURN_MS);
   }
   if (S.hp <= 0) { Scene.removeMinions(); return false; }
   // win
   Scene.killEnemy(); GSFX('coin');
-  const coins = Math.max(1, Math.round(e.coin * T.COIN_MUL * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
+  const grp = [e].concat(mins.filter(m => m.group)), xp = grp.reduce((s, u) => s + u.xp, 0), coins = Math.max(1, Math.round(grp.reduce((s, u) => s + u.coin, 0) * T.COIN_MUL * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
   run.wins = (run.wins || 0) + 1;                               // Veteran counts these
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
   { const c = team.find(a => a.comp); if (c) { if (c.down) log('Your companion has fallen and cannot get up.', 'warn'); else { if (c.v === 0) { const h = Math.round(p.maxhp * .025); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); } log(`Companion: ${Math.ceil(c.hp)}/${c.max} HP.`, 'muted'); } } }
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
-  log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + e.xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
+  log(`You defeated ${e.name}${grp.length > 1 ? ' and ' + (grp.length - 1) + ' more' : ''}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   showStats(); await wait(700);
-  if (!e.boss) await gainXp(e.xp);
+  if (!e.boss) await gainXp(xp);
   if (!e.boss && p.freePick && Math.random() < p.freePick) { log("Fortune's Favourite: a free card pick!", 'good'); await chooseCard(); }                                  // bosses give no EXP / skill pick (the run resets after them)
   if (S.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
   return true;
@@ -670,6 +710,7 @@ async function event(type) {
 }
 async function resolve(n) {
   if (n.real === 'fight' || n.real === 'elite') return fight(makeEnemy(pick(stage(S.arc).pool), n.real));
+  if (n.real === 'pack') return fight(makePack());
   if (n.real === 'boss') {
     const out = {}, ok = await fight(makeBoss(), false, run.flags && run.flags.valk === 'helped' ? ['valkyrie'] : [], { keep: S.arc === 0 && !window.NO_INTRO, out });
     if (ok && S.arc === 0 && !window.NO_INTRO) await bossEnding(out);                                // Step 3.10d-3: the ending cutscene (js/encounters.js)
@@ -809,7 +850,7 @@ async function lose() {
 }
 // ---------- arc skills (Step 4c-5a) ----------
 async function markStrike(e, p, st) {               // Raider's Mark: every 4th round, 200% ATK (can crit) or 300% (cannot). Uses ATK or Magic Power, whichever is higher; your Penetration applies, nothing extra
-  const t = (e.mins || []).find(m => m.hp > 0) || e, id = t.id || 'enemy', brutal = p.arc.v === 1;
+  const t = pickFoe(e), id = t.id || 'enemy', brutal = p.arc.v === 1;
   Scene.float("Raider's Mark!", '#ff9f43', 'hero'); GSFX('magic'); await wait(220);
   let a = Math.max(p.atk, p.mp) * (brutal ? 3 : 2) * rnd(.9, 1.1); const crit = !brutal && Math.random() < p.crit; if (crit) a *= p.critDmg;
   const dm = Math.max(1, Math.round(reduceT(a, t.def, t.mdef, p.atype, penOf(p, p.atype))));
@@ -1096,6 +1137,7 @@ const DEBUG = [
   ['+50 scrap', false, () => { S.junk += 50; }],
   ['Ally joins next fight', true, () => { DBG.ally = 'valkyrie'; log('[debug] The Valkyrie will join your next fight.', 'muted'); }],
   ['Valkyrie flag: cycle', true, () => { const o = [undefined, 'helped', 'ignored'], v = o[(o.indexOf(run.flags.valk) + 1) % 3]; if (v) run.flags.valk = v; else delete run.flags.valk; log('[debug] run.flags.valk = ' + (v || 'unset'), 'muted'); }],
+  ['Next encounter: pack fight', true, () => { if (run && run.plan[run.node]) { run.plan[run.node].real = 'pack'; log('[debug] The next encounter is a pack fight.', 'muted'); } }],
   ['Win this fight', true, () => { DBG.win = true; }],
   ['Grant all arc skills', false, () => { S.asks.own = Object.keys(ARCSK); if (!S.asks.eq) S.asks.eq = 'ward'; save(); renderArcSkills(); log('[debug] All arc skills granted (Verdant Ward equipped).', 'muted'); }],
   ['Reset arc skills', false, () => { S.asks = { own: [], eq: null, v: {} }; save(); renderArcSkills(); log('[debug] Arc skills reset.', 'muted'); }],
