@@ -1,6 +1,6 @@
 # Wanderblade — README FIRST (read this whole file before touching anything)
 
-**Current build: Step 4c-5b2** (`VER = '4c5b2'`).  **Next, in order: group fights (own step), 4c-6 Boss Challenge, Arc 2 (enemy crowd control; may also bring fights with more than one enemy), speed system last (own step, behind a switch). Gear (Step 5) and the balance sim rebuild come much later: the user decides when.** Wait for the user's **GO** before starting any step; "don't start yet" means discuss only. The user does NOT want balance sims or tests run for now: build, syntax-check, quick functional check, tune after they play.
+**Current build: Step 4c-5c, group fights** (`VER = '4c5c'`).  **Next, in order: 4c-6 Boss Challenge, Arc 2 (enemy crowd control; may also bring fights with more than one enemy), speed system last (own step, behind a switch). Gear (Step 5) and the balance sim rebuild come much later: the user decides when.** Wait for the user's **GO** before starting any step; "don't start yet" means discuss only. The user does NOT want balance sims or tests run for now: build, syntax-check, quick functional check, tune after they play.
 
 ## The files
 - `README_FIRST.md` (this): how to work with the user, the rules, the checklist.
