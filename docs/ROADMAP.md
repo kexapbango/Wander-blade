@@ -3,15 +3,17 @@
 Read README_FIRST.md first.
 
 ## Order of steps
-1. **4d-6b (this build):** keyword colours, split handoff docs.
-2. **4c-5b1:** Meadow Companion logic (lasts the whole adventure, takes hits by threat, healer / caster variants, heals through Continue and rests, +10% hunger, max 2 allies and cards that would add a 3rd are hidden). Details: GAME_DESIGN, Arc skills.
-3. **4c-5b2:** the companion walking on the street; the enemy side mirrors the ally lanes.
-4. **Group fights:** enemies come with their own helpers (up to 3 units per side); both sides pick targets by threat; burn / poison / stuns live on each enemy.
-5. **4c-6 Boss Challenge** (plan below; needs a rule for how the challenge boss scales with your arc).
-6. **Arc 2** (Gloomwater Marsh, the Lich) with enemy crowd control. **HEAVILY DELAYED:** it was planned before cards, but cards and arc skills came first (the user realized the story was being updated too early). **Arc 3 is undecided** (only a rough theme). Both are placeholders in the game today.
-7. **Speed system:** last, its own step, behind a switch (design in GAME_DESIGN, Arc skills section).
+1. **4c-6 Boss Challenge** (plan below; needs a rule for how the challenge boss scales with your arc).
+2. **Arc 2** (Gloomwater Marsh, the Lich) with enemy crowd control. **HEAVILY DELAYED:** it was planned before cards, but cards and arc skills came first (the user realized the story was being updated too early). **Arc 3 is undecided** (only a rough theme). Both are placeholders in the game today.
+3. **Speed system:** last, its own step, behind a switch (design in GAME_DESIGN, Arc skills section).
 
-**Later, the user decides when:** gear (Step 5), rebuilding `tools/balance_sim.js` (it is outdated), per-role growth rates for HP / ATK, cleaning old wording in the rest of the game, true damage, boss resistance to burn / poison, DR-bypass cards.
+## Card rework plan (decided, user, not built)
+- **Slot jobs (built in 4d-9 for stats; Rarity rule: common / rare = plain stats, epic / legendary = stat cards with a twist):** Skill = active casts. Stat = anything that is a number on the stat sheet, including a stat with a twist. Unique = anything that changes a rule (fighting or adventure). Every card list is sorted by this test.
+- **Unique (rule changers and adventure):** Loaded Dice, Last Word, Copycat, Overdrive, Blood Pact, Dead Eye, Shadow Dancer, Unbreakable, Stray / Squire / Shadow Clone; Light Eater, Lucky Pouch, Haggler, Victory Snack, Scavenger, Campfire Tales, Coin Toss, Glutton, Hoarder, Well Fed, Heavy Pockets, Trailblazer, Scout, Fortune's Favourite. Mythic cards stay as they are.
+
+**Placeholders to replace later:** the Meadow Companion's sprite (now the goblin rig) and the goblin rig used by the Stray card.
+
+**Later, the user decides when:** gear (Step 5; DEF from other sources uses diminishing returns, NOT confirmed; see GAME_DESIGN, DEF from other sources), rebuilding `tools/balance_sim.js` (it is outdated), per-role growth rates for HP / ATK, cleaning old wording in the rest of the game, true damage, boss resistance to burn / poison, DR-bypass cards.
 
 ## Arc 2 build order (when the user decides)
 
@@ -30,6 +32,8 @@ Arc skill content, the Echo Bell and the Boss Challenge are Step 4 / Arc 3, not 
 - **Lore for the unlock (older idea, undecided):** the Echo Bell from an Arc 3 event; the user now unlocks it after the first Arc 1 clear instead.
 
 ## Other plans, not built
+**Regrowth (future arc skill idea, removed from Verdant Ward):** heal each round (1% max HP, 1.5% under half HP at the last numbers); be careful with any heal-every-round effect, it broke the game's balance.
+
 **True damage (decided, NOT built):** a damage TYPE (like phys / mag / hyb), not a hero stat and there is no base stat that counters Damage Reduction (the user checked: games keep DR absolute). True damage ignores DEF and Damage Reduction; it is flat or a percent of HP; it is separate from "unavoidable" (ignores Evasion and Block; the Lich's HP-based hits would be both). For bosses and enemy skills later; burn / poison are NOT true damage (cut by Magical DEF, Magic Penetration applies).
 
 - **Idea saved:** a future "Hunter" hero could convert crit damage into crit rate (the Eagle Eye conversion idea); Eagle Eye itself was kept simple.
