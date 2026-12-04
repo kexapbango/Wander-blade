@@ -57,22 +57,22 @@ const upOf = (hid, key) => {                    // b = levels bought, u = levels
 const upLocked = () => !!run;                    // Step 3.8b: while a run is active (adventuring OR resting) you can buy, but not switch levels off/on
 const kNow = () => T.DEF_K * Math.pow(T.K_ARC, S.arc || 0);             // K of the arc being played: x1.5 per arc (enemy DEF grows with it)
 const coreCap = () => 10 * ((S.arc || 0) + 1);                             // core levels you may own: 10 per arc (clearing an arc opens the next 10)
-function defLv(base, L, grow) {                                            // DEF of a hero with L levels in the current arc's K: the ratio r = DEF/K ends each arc at (1 + r) x grow - 1 and moves in equal steps per level
-  let r = base / T.DEF_K; for (let a = 0; a < Math.floor(L / 10); a++) r = (1 + r) * grow - 1;
-  const rem = L % 10; if (rem) r += ((1 + r) * grow - 1 - r) * rem / 10; return r * kNow();
+const DEF_Q = .70;                                                        // 4d-6a: every 10 DEF levels close 30% of the gap to the role cap
+function defLv(base, L, cap) {                                            // blocked share after L levels: cap - (cap - base share) x Q^(L/10); returned as DEF points in the current K
+  const s0 = base / (base + T.DEF_K), c = Math.max(cap, s0), s = c - (c - s0) * Math.pow(DEF_Q, L / 10); return s / (1 - s) * kNow();
 }
 function heroBase(h = hero()) {                 // base stats + Upgrade tab (core % of this hero's base, then its specials)
   const p = Object.assign({}, HERO_BASE, (ROLES[h.role] || {}).base, h.base);
   for (const k in UP_CORE) { const c = UP_CORE[k], o = upOf(h.id, k);
-    if (c.hybrid) { const g = h.defGrow || 1.08; p.def = defLv(p.def, o.u, g); p.mdef = defLv(p.mdef, o.m, g); } else { p[c.stat] *= 1 + c.per * o.u; if (c.stat === 'atk') p.mp *= 1 + c.per * o.u; } }        // the ATK upgrade also raises Magic Power (the attack stat of magical heroes); DEF follows defLv (hybrid: Physical and Magical have their own switched-on levels)
+    if (c.hybrid) { const rc = ROLES[h.role] || {}, cp = h.defCap || rc.defCap || .25, cm = h.mdefCap || rc.mdefCap || cp; p.def = defLv(p.def, o.u, cp); p.mdef = defLv(p.mdef, o.m, cm); } else { p[c.stat] *= 1 + c.per * o.u; if (c.stat === 'atk') p.mp *= 1 + c.per * o.u; } }        // the ATK upgrade also raises Magic Power (the attack stat of magical heroes); DEF follows defLv (hybrid: Physical and Magical have their own switched-on levels)
   for (const k of h.sp || []) UP_SPECIAL[k].f(p, Math.min(UP_SPECIAL[k].max, upOf(h.id, k).u));
   if (h.ab && upOf(h.id, 'ab').u > 0) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5 (rank 0 does nothing)
   return p;
 }
 // every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
-const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense', ['crit', 'critDmg', 'ppen', 'mpen', 'combo', 'steal', 'vamp']], ['Defense', ['dodge', 'block', 'dr', 'resil']], ['Hero', ['opening', 'lastStand', 'swChance']]];
+const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense', ['crit', 'critDmg', 'acc', 'ppen', 'mpen', 'combo', 'steal', 'vamp']], ['Defense', ['dodge', 'block', 'dr', 'resil']], ['Hero', ['opening', 'lastStand', 'swChance']]];
 function statSheet(b, h) {                      // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
-  const pc = x => Math.round(x * 1000) / 10 + '%', fm = { n: x => Math.round(x), r: x => Math.round(x * 10) / 10, p: pc };
+  const pc = x => Math.round(x * 1000) / 10 + '%', fm = { n: x => Math.round(x), r: x => Math.round(x * 10) / 10, p: pc, d: x => Math.round(100 * x / (x + kNow())) + '% (' + Math.round(x) + ')' };      // d = DEF: damage blocked first, DEF points in brackets
   const by = {}; for (const s of STATS) if (s.basic || (h && (h.sp || []).some(k => k === s.spk))) by[s.k] = s;      // every basic stat (even at 0) + the hero's own special stats
   return STAT_GROUPS.map(([g, keys]) => { const l = keys.filter(k => by[k]); return l.length ? `<i class="sg">${g}</i>` + l.map(k => { const v = fm[by[k].f](b[k] || 0); return `<span data-k="${k}" data-v="${v}"${by[k].t ? ` data-t="${by[k].t(b)}"` : ''} class="${v === 0 || v === '0%' ? 'z' : ''}">${by[k].n}<b>${v}</b></span>`; }).join('') : ''; }).join('');
 }
@@ -83,7 +83,7 @@ document.addEventListener('click', e => {
   const old = document.querySelector('.stip'), sp = e.target.closest && e.target.closest('.statsheet span[data-k]'), same = old && sp && old.dataset.k === sp.dataset.k && old.parentElement === sp.parentElement;
   if (old) old.remove(); if (!sp || same) return;
   const s = STATS.find(x => x.k === sp.dataset.k), box = sp.parentElement; if (!s) return;
-  const tip = document.createElement('div'); tip.className = 'stip'; tip.dataset.k = s.k; tip.innerHTML = `<b>${s.n}</b> <em>${sp.dataset.v}</em><br>${sp.dataset.t || s.d}`; box.appendChild(tip);
+  const tip = document.createElement('div'); tip.className = 'stip'; tip.dataset.k = s.k; tip.innerHTML = `<b>${s.n}</b> <em>${sp.dataset.v}</em><br>${kw(sp.dataset.t || s.d)}`; box.appendChild(tip);
   const cx = sp.offsetLeft + sp.offsetWidth / 2, left = Math.max(0, Math.min(cx - tip.offsetWidth / 2, box.clientWidth - tip.offsetWidth)), above = sp.offsetTop > box.clientHeight / 2;
   tip.style.left = left + 'px'; tip.style.top = (above ? sp.offsetTop - tip.offsetHeight - 9 : sp.offsetTop + sp.offsetHeight + 9) + 'px'; tip.style.setProperty('--ax', (cx - left) + 'px'); if (above) tip.classList.add('up');
 });
@@ -352,7 +352,7 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
   src = src || e; who = who || 'enemy';
   await sc(Scene.attack(who));
   if (p.parry && Math.random() < p.parry) { Scene.float('Parry!', '#ffd23f', 'hero'); GSFX('jump'); await wait(250); await heroAttack(e, p, st, { mul: 1 }); return; }      // Parry: avoid the hit, counter for 100% ATK
-  if (Math.random() < p.dodge) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump');
+  if (Math.random() < Math.max(0, p.dodge - (src.acc || 0))) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump');
     if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }      // dodges build Iron Resolve too
     if (p.swChance && Math.random() < p.swChance) { const h = Math.round(src.atk * (src.mul || 1) * p.swHeal); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); }      // ...and can trigger Second Wind
     if (p.shadow) {                                                                          // Shadow Step (Knife Scout): 1-4 free counter knives after every dodge
@@ -969,8 +969,8 @@ let upHero = null;                               // the hero shown on the Upgrad
 const atkLabel = h => { const t = heroBase(h).atype; return t === 'mag' ? 'Magic Power' : t === 'hyb' ? 'Hybrid Attack' : 'Physical Attack'; };      // the ATK upgrade is named after the hero's attack type
 const upCost = (kind, b) => Math.round(UP_COST[kind].base * Math.pow(UP_COST[kind].grow, b - (UP_COST[kind].off || 0)));
 function defRows(h) {                           // DEF is a hybrid bundle: one Buy for both sides, but Physical and Magical each get their own - / +
-  const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('core', o.b), atMax = o.b >= coreCap(), b = heroBase(h), lk = upLocked();
-  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>total ${uvB(r1(tot))}</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
+  const def = UP_CORE.def, o = upOf(h.id, 'def'), cost = upCost('def', o.b), atMax = o.b >= coreCap(), b = heroBase(h), lk = upLocked();
+  const side = (label, f, tot) => `<div class="uprow sub"><div class="un"><b>${label}</b><small>blocks ${uvB(Math.round(100 * tot / (tot + kNow())) + '%')} · DEF ${r1(tot)}</small><small>Lv ${o[f]} / ${o.b} bought</small></div>
     ${qx('def', f)}<button class="ub" data-k="def" data-f="${f}" data-a="-1" ${lk || o[f] <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="def" data-f="${f}" data-a="1" ${lk || o[f] >= o.b ? 'disabled' : ''}>+</button></div>`;
   return `<div class="uprow"><div class="un"><b>DEF <small style="display:inline">(hybrid)</small></b><small>Raises Physical and Magical DEF</small><small>Lv ${o.b} bought · max ${coreCap()}</small></div>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="def" data-kind="core" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`
@@ -982,14 +982,14 @@ function upRow(h, key, kind, def) {
   const nm = key === 'atk' ? atkLabel(h) : def.name, sk = key === 'atk' && heroBase(h).atype === 'mag' ? 'mp' : def.stat, tot = sk === 'maxhp' ? Math.round(heroBase(h).maxhp) : (Math.round(heroBase(h)[sk] * 10) / 10);
   const desc = kind === 'core' ? `${uv('+' + Math.round(def.per * o.u * 100) + '%', key === 'hp' ? 'g' : sk === 'mp' ? 'm' : 'r')} ${nm} (${tot})` + (o.u ? '' : ` · +${Math.round(def.per * 100)}% of base per level`) : def.d(o.u);
   const full = kind !== 'core' && o.u >= def.max;
-  return `<div class="uprow"><div class="un${full ? ' max' : ''}"><b>${nm}</b><small>${desc}${full ? ' <span class="maxtag">MAX</span>' : ''}</small><small>Lv ${o.u} / ${o.b} bought · max ${mx}</small></div>
+  return `<div class="uprow"><div class="un${full ? ' max' : ''}"><b>${nm}</b><small>${kind === 'core' ? desc : kw(desc)}${full ? ' <span class="maxtag">MAX</span>' : ''}</small><small>Lv ${o.u} / ${o.b} bought · max ${mx}</small></div>
     ${qx(key)}<button class="ub" data-k="${key}" data-a="-1" ${lk || o.u <= 0 ? 'disabled' : ''}>−</button><button class="ub" data-k="${key}" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="${key}" data-kind="${kind}" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
 }
 function abRow(h) {
   const def = UP_ABILITY[h.ab], o = upOf(h.id, 'ab'), cost = upCost('ab', o.b), atMax = o.b >= def.max, lk = upLocked();
-  return `<div class="uprow"><div class="un${o.u >= def.max ? ' max' : ''}"><b>${def.name}</b><small>${o.u ? def.d(o.u) : 'Not learned yet.'}${o.u >= def.max ? ' <span class="maxtag">MAX</span>' : ''}</small>` +
-    `<small>Rank 5: ${o.u >= def.max ? uv(def.r5) : def.r5}</small><small>Rank ${o.u} / ${o.b} bought · max ${def.max}</small></div>
+  return `<div class="uprow"><div class="un${o.u >= def.max ? ' max' : ''}"><b>${def.name}</b><small>${o.u ? kw(def.d(o.u)) : 'Not learned yet.'}${o.u >= def.max ? ' <span class="maxtag">MAX</span>' : ''}</small>` +
+    `<small>Rank 5: ${kw(o.u >= def.max ? uv(def.r5) : def.r5)}</small><small>Rank ${o.u} / ${o.b} bought · max ${def.max}</small></div>
     ${qx('ab')}<button class="ub" data-k="ab" data-a="-1" ${lk || o.u <= abMin(h.id) ? 'disabled' : ''}>−</button><button class="ub" data-k="ab" data-a="1" ${lk || o.u >= o.b ? 'disabled' : ''}>+</button>
     <button class="cbtn ${atMax ? 'grey' : 'yellow'} ubuy" data-k="ab" data-kind="ab" ${atMax || S.coins < cost ? 'disabled' : ''}>${atMax ? 'MAX' : 'Buy ' + cost}</button></div>`;
 }
@@ -1011,7 +1011,7 @@ function renderUp() {
     S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = Object.assign({}, o, { [f]: v }); SFX('click_001'); save(); showStats(); renderUp();
   });
   $('p-upgrade').querySelectorAll('.ubuy').forEach(b => b.onclick = () => {
-    const k = b.dataset.k, o = upOf(h.id, k), def = b.dataset.kind === 'core' ? UP_CORE[k] : b.dataset.kind === 'ab' ? UP_ABILITY[h.ab] : UP_SPECIAL[k], cost = upCost(b.dataset.kind, o.b);
+    const k = b.dataset.k, o = upOf(h.id, k), def = b.dataset.kind === 'core' ? UP_CORE[k] : b.dataset.kind === 'ab' ? UP_ABILITY[h.ab] : UP_SPECIAL[k], cost = upCost(k === 'def' ? 'def' : b.dataset.kind, o.b);
     if (o.b >= (b.dataset.kind === 'core' ? coreCap() : def.max) || S.coins < cost) return;
     const on = x => x + (upLocked() || x === o.b ? 1 : 0);          // a new level is switched on if all were on, and always when bought during a run (you can't switch it yourself then)
     spend(cost); S.up[h.id] = S.up[h.id] || {}; S.up[h.id][k] = k === 'def' ? { b: o.b + 1, u: on(o.u), m: on(o.m) } : { b: o.b + 1, u: on(o.u) };
