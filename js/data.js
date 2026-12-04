@@ -119,11 +119,11 @@ const UP_ABILITY = {
 // shield = may use a shield (gear plan, section 10C); the gear rules themselves still live per hero. Fighter / Mage / Support have no hero yet: placeholder templates, NOT balanced.
 // Arc skills (Step 4c-5): permanent picks, one equipped at a time, each with variants chosen in the Skills tab (locked during an adventure). built:false = data only, effect comes later.
 const ARCSK = {
-  meadow: { n: 'Meadow Companion', arc: 1, d: 'A companion travels with you for the whole adventure: a decoy with lots of HP and high threat, no revive. Costs 10% more hunger.',
-    vars: [{ n: 'Healer', d: 'He does not attack. He heals himself 2% each round and heals you 2.5% of your max HP after a fight.' }, { n: 'Caster', d: 'He does not attack. Each round he casts one of your card skills at 50% power (a 20% basic hit if you have none).' }] },
-  ward:   { n: 'Verdant Ward', arc: 1, d: 'Nature shields and mends you in every fight.',
-    vars: [{ n: 'Shield & mend', d: '15% max HP shield at the start of a fight, and heal 2% max HP every round.' }, { n: 'Bastion', d: '25% max HP shield at the start of a fight, no healing.' }, { n: 'Regrowth', d: 'No shield. Heal 4% max HP every round, 6% while under half HP.' }] },
-  mark:   { n: "Raider's Mark", arc: 1, d: 'Every 4th round you land a heavy mark strike (no DEF ignore).',
+  meadow: { n: 'Meadow Companion', arc: 1, d: 'A companion travels with you for the whole adventure, a decoy with lots of HP and high threat. If he falls, he is gone. Costs <b>10% more hunger</b> while he lives.',
+    vars: [{ n: 'Healer', d: 'He heals himself 1% of his max HP every 2nd round, and heals you 5% of your max HP after a fight.' }, { n: 'Caster', d: 'Each round he casts one of your card skills at 50% power (a 20% basic hit if you have none).' }] },
+  ward:   { n: 'Verdant Ward', arc: 1, d: 'Nature shields you in every fight.',
+    vars: [{ n: 'Renew', d: '10% max HP shield at the start of every fight, and 1% more each round, up to 10%.' }, { n: 'Bastion', d: '20% max HP shield at the start of every fight.' }] },
+  mark:   { n: "Raider's Mark", arc: 1, d: 'Every 4th round you land a heavy mark strike.',
     vars: [{ n: 'Steady', d: '200% ATK, can crit.' }, { n: 'Brutal', d: '300% ATK, cannot crit.' }] },
 };
 // Glossary (Step 4d-4b): longer explanations of game terms. [term, colour category, text]
@@ -141,7 +141,7 @@ const GLOSSARY = [
   ['Shield', 'g', 'Absorbs damage before your HP does. It lasts until the fight ends.'],
   ['Crit and Crit damage', 'y', 'Crit is the chance to land a critical hit. Crit damage is how much damage that hit does (200% = double).'],
   ['Combo', 'y', 'A chance to attack again right after a hit, up to the hero combo limit.'],
-  ['Lifesteal and Spellvamp', 'g', 'Lifesteal heals you for a share of your basic attack damage, Spellvamp for a share of your skill damage. Both are capped at 10%.'],
+  ['Lifesteal and Spellvamp', 'g', 'Lifesteal heals you for a share of your basic attack damage, Spellvamp for a share of your skill damage. Both are capped at 20%.'],
   ['Round', 'r', 'One round is your turn (your hits, combos and allies) followed by the enemy turn. Skills that trigger every few rounds count these.'],
   ['ATK and Magic Power', 'r', 'ATK is the attack of physical heroes, Magic Power the attack of magical heroes. Skills use whichever is higher.'],
   ['Core, Specials, Character special', 'y', 'Core upgrades (HP, attack, DEF) grow every hero. Specials are a hero\'s own stats, up to 10 levels. The Character special is a hero ability with ranks 0 to 5.'],
@@ -153,8 +153,8 @@ const KW = [[/Physical DEF|Magical DEF|hybrid DEF|damage blocked|halve a hit|DEF
 const KW_RE = new RegExp('\\b(?:' + KW.map(k => k[0].source).join('|') + ')\\b', 'g'), kwCat = w => (KW.find(k => new RegExp('^(?:' + k[0].source + ')$').test(w)) || [])[1];
 const kw = html => String(html).replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => tag ? tag : txt.replace(KW_RE, w => `<span class="kw ${kwCat(w)}">${w}</span>`));
 const ROLES = {
-  tank:     { n: 'Tank', compHp: 2, defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
-  fighter:  { n: 'Fighter', compHp: 2.5, defCap: .45,  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
+  tank:     { n: 'Tank', compHp: 1.25, defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
+  fighter:  { n: 'Fighter', compHp: 1.5, defCap: .45,  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
   ranger:   { n: 'Ranger', defCap: .25,   shield: false, d: 'Glass cannon: high ATK, low HP and DEF.',                          base: { maxhp: 90, atk: 21, def: 3.2, mdef: 3.2, crit: .10 } },
   assassin: { n: 'Assassin', defCap: .25, shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 3.2, mdef: 3.2, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
   mage:     { n: 'Mage', defCap: .25, mdefCap: .30,     shield: false, d: 'Fights with Magic Power: skills, magic penetration, spellvamp.',    base: { maxhp: 80, atk: 0, mp: 20, def: 4, mdef: 9, crit: .05, atype: 'mag' } },
@@ -174,13 +174,14 @@ const STATS = [
   { k: 'ppen',     n: 'Phys Pen',    f: 'p', basic: true, d: 'Share of enemy Physical DEF your attacks ignore.' },
   { k: 'mpen',     n: 'Magic Pen',   f: 'p', basic: true, d: 'Share of enemy Magical DEF your magic ignores.' },
   { k: 'dodge',    n: 'Evasion',     f: 'p', basic: true, d: 'Chance to avoid a hit.' },
-  { k: 'acc',      n: 'Accuracy',    f: 'p', basic: true, d: 'Cuts the enemy evasion against your attacks.' },
+  { k: 'acc',      n: 'Accuracy',    f: 'p', basic: true, cardOnly: true, d: 'Cuts the enemy evasion against your attacks.' },
   { k: 'dr',       n: 'Dmg Red.',    f: 'p', basic: true, d: 'Less damage taken from every hit.' },
   { k: 'block',    n: 'Block',       f: 'p', basic: true, d: 'Chance to halve a hit.' },
   { k: 'combo',    n: 'Combo',       f: 'p', basic: true, d: 'Chance to attack again.' },
-  { k: 'steal',    n: 'Lifesteal',   f: 'p', basic: true, d: 'Heals you for this share of your basic attack damage.' },
-  { k: 'vamp',     n: 'Spellvamp',   f: 'p', basic: true, d: 'Heals you for this share of your skill damage.' },
-  { k: 'resil',    n: 'Resilience',  f: 'p', basic: true, d: 'Chance to resist being stunned.' },
+  { k: 'steal',    n: 'Lifesteal',   f: 'p', basic: true, cardOnly: true, d: 'Heals you for this share of your basic attack damage.' },
+  { k: 'vamp',     n: 'Spellvamp',   f: 'p', basic: true, cardOnly: true, d: 'Heals you for this share of your skill damage.' },
+  { k: 'resil',    n: 'Resilience',  f: 'p', basic: true, cardOnly: true, d: 'Chance to resist being stunned.' },
+  { k: 'thorns',   n: 'Thorns',      f: 'p', cardOnly: true, d: 'Reflects this share of the damage you take back at the enemy.' },
   { k: 'opening',  n: 'Opening',     f: 'p', spk: 'opening',    d: 'Bonus damage on the first shot of a fight.' },
   { k: 'lastStand', n: 'Last Stand', f: 'p', spk: 'lastStand',  d: 'Less damage taken below half HP.' },
   { k: 'swChance', n: '2nd Wind',    f: 'p', spk: 'secondWind', d: 'Chance, when hit, to heal part of the hit.' },
@@ -200,7 +201,7 @@ const ALLIES = {
   stray:  { fx:'goblin',  name:'Stray',        kind:'card', slot:1, hp:.3, atk:.3, def:3, mdef:3, threat:.5, sc:.8, off:300 },     // card allies (Stage C): shares of YOUR stats, summon slot 1 (one at a time)
   squire: { fx:'ranger3', name:'Squire',       kind:'card', slot:1, hp:.5, atk:.5, def:6, mdef:6, threat:.8, sc:1,  off:300 },
   clone:  { fx:'ranger1', name:'Shadow Clone', kind:'card', slot:1, hp:.6, atk:.6, def:5, mdef:5, threat:1,  sc:1,  off:300 },     // fx is set to your hero's rig when the fight starts
-  meadow: { fx:'goblin', name:'Companion', kind:'arc', slot:1, hp:0, atk:0, def:0, mdef:0, threat:3, sc:.95, off:300 },     // Meadow Companion (arc skill): HP = ROLES[role].compHp x your max HP, DEF / MDEF = yours, no ATK of its own; state lives in run.comp
+  meadow: { fx:'goblin', name:'Companion', kind:'arc', slot:1, hp:0, atk:0, def:0, mdef:0, threat:5, sc:.95, off:300 },     // Meadow Companion (arc skill): HP = ROLES[role].compHp x your max HP, DEF / MDEF = yours, no ATK of its own; state lives in run.comp
   valkyrie: { fx:'valkyrie1', name:'Valkyrie', kind:'story', slot:0, of:'enemy', hp:.5, atk:.75, def:.5, mdef:.5, threat:.6, sc:1, off:160 },     // of:'enemy': hp / atk / def / mdef are shares of the enemy's BASE stats (e.base, taken at the fight start: Enrage etc. never raise them), not of the hero
 };
 // Creatures you can meet on the road or at camp without fighting. Their LOOK says nothing about what they want (that is the point).
@@ -348,4 +349,29 @@ const PLACE = {
              { t: 'Heavy rain soaks you to the bone. -10% ATK for the next 2 fights.', stat: 'atk', mult: .9, fights: 2 },
              { t: 'Thick fog rolls in. You can barely see. -10% DEF for the next 2 fights.', stat: 'def', mult: .9, fights: 2 } ],
   footprints: ['You notice footprints on the road.', 'Something marked the road ahead.', 'You stop and study the ground.'],
+};
+
+// Effect registry (Step 4d-8b): one entry per buff / debuff / status. ic = 20x20 icon path, col = colour, b = corner badge (up / dn), t = what it does.
+const EFF_IC = { sword: 'M15 2h3v3L8 15l-3-3zM3 13l4 4-2 1-3-3z', shield: 'M10 1l8 3v5c0 5-3.5 8.5-8 10C5.5 17.5 2 14 2 9V4z', heart: 'M10 18S2 12.5 2 7a4 4 0 018-1.5A4 4 0 0118 7c0 5.5-8 11-8 11z',
+  flame: 'M10 1c1 4 5 5 5 10a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3-1-3 0-6 1-9z', drop: 'M10 1c3 4.5 6 7.5 6 11a6 6 0 01-12 0c0-3.5 3-6.5 6-11z',
+  star: 'M10 1l2.6 5.6 6 .7-4.5 4.1 1.3 6L10 14.4 4.6 17.4l1.3-6L1.4 7.3l6-.7z', snow: 'M9 1h2v6.2l4.4-4.4 1.4 1.4L12.6 8.6H19v2h-6.4l4.2 4.4-1.4 1.4L11 12v7H9v-7l-4.4 3.8-1.4-1.4 4.2-4.4H1v-2h6.4L3.2 4.2l1.4-1.4L9 7.2z',
+  chev: 'M3 2l7 6 7-6v4l-7 6-7-6zM3 10l7 6 7-6v4l-7 4-7-4z', ban: 'M10 1a9 9 0 100 18 9 9 0 000-18zm0 2.5a6.5 6.5 0 015.2 10.3L6.2 4.8A6.5 6.5 0 0110 3.5zM4.8 6.2l9 9A6.5 6.5 0 014.8 6.2z', leaf: 'M17 2C8 2 3 6 3 12c0 2 1 4 2 5 0-5 4-9 9-10-4 2-7 5-8 10 1 1 3 2 5 2 6 0 9-6 9-17z' };
+const EFFECTS = {
+  atkUp:   { n: 'ATK up',        ic: 'sword',  col: '#ffb04a', b: 'up', t: 'Your ATK is raised for a few fights.' },
+  atkDown: { n: 'ATK down',      ic: 'sword',  col: '#ff6b6b', b: 'dn', t: 'Your ATK is lowered for a few fights.' },
+  defUp:   { n: 'DEF up',        ic: 'shield', col: '#6aa8ff', b: 'up', t: 'Your DEF and MDEF are raised for a few fights.' },
+  defDown: { n: 'DEF down',      ic: 'shield', col: '#ff6b6b', b: 'dn', t: 'Your DEF and MDEF are lowered for a few fights.' },
+  hpUp:    { n: 'Max HP up',     ic: 'heart',  col: '#7be07b', b: 'up', t: 'Your max HP is raised for a few fights.' },
+  hpDown:  { n: 'Max HP down',   ic: 'heart',  col: '#ff6b6b', b: 'dn', t: 'Your max HP is lowered for a few fights.' },
+  resolve: { n: 'Iron Resolve',  ic: 'shield', col: '#ffb27f', b: 'up', t: 'Each hit you take raises your DEF and MDEF until the fight ends.' },
+  shield:  { n: 'Shield',        ic: 'shield', col: '#cfd8e3',            t: 'Absorbs damage before your HP.' },
+  fward:   { n: 'First-Round Ward', ic: 'shield', col: '#cfe8ff', b: 'up', t: 'You take no damage this round.' },
+  ward:    { n: 'Ward',          ic: 'leaf',   col: '#8fe08f',            t: 'Absorbs damage before your HP.' },
+  stun:    { n: 'Stunned',       ic: 'star',   col: '#ffd23f',            t: 'You lose your next turn.' },
+  frozen:  { n: 'Frozen',        ic: 'snow',   col: '#8fd8ff',            t: 'You lose your next turn. Resilience does not help.' },
+  suppress:{ n: 'Suppressed',    ic: 'ban',    col: '#c9a8ff',            t: 'You cannot cast skills.' },
+  burn:    { n: 'Burning',       ic: 'flame',  col: '#ff8a3d',            t: 'Takes magic damage each round. Stacks.' },
+  poison:  { n: 'Poisoned',      ic: 'drop',   col: '#7be07b',            t: 'Takes magic damage each round. Stacks.' },
+  slow:    { n: 'Slowed',        ic: 'chev',   col: '#9fd0ff',            t: 'Hits weaker for a few rounds.' },
+  foeStun: { n: 'Stunned',       ic: 'star',   col: '#ffd23f',            t: 'Loses its next turn.' }
 };

@@ -70,10 +70,11 @@ function heroBase(h = hero()) {                 // base stats + Upgrade tab (cor
   return p;
 }
 // every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
-const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense', ['crit', 'critDmg', 'acc', 'ppen', 'mpen', 'combo', 'steal', 'vamp']], ['Defense', ['dodge', 'block', 'dr', 'resil']], ['Hero', ['opening', 'lastStand', 'swChance']]];
-function statSheet(b, h) {                      // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
+const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense', ['crit', 'critDmg', 'acc', 'ppen', 'mpen', 'combo', 'steal', 'vamp']], ['Defense', ['dodge', 'block', 'dr', 'resil', 'thorns']], ['Hero', ['opening', 'lastStand', 'swChance']]];
+function statSheet(b, h, adv) {      // adv = the adventure view: card-only stats (Thorns, lifesteal, spellvamp, accuracy, resilience) show only when above 0
+                       // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
   const pc = x => Math.round(x * 1000) / 10 + '%', fm = { n: x => Math.round(x), r: x => Math.round(x * 10) / 10, p: pc, d: x => Math.round(100 * x / (x + kNow())) + '% (' + Math.round(x) + ')' };      // d = DEF: damage blocked first, DEF points in brackets
-  const by = {}; for (const s of STATS) if (s.basic || (h && (h.sp || []).some(k => k === s.spk))) by[s.k] = s;      // every basic stat (even at 0) + the hero's own special stats
+  const by = {}; for (const s of STATS) { const own = s.basic || (h && (h.sp || []).some(k => k === s.spk)), card = s.cardOnly && adv; if (card ? b[s.k] > 0 : own) by[s.k] = s; }      // every basic stat (even at 0) + the hero's own special stats
   return STAT_GROUPS.map(([g, keys]) => { const l = keys.filter(k => by[k]); return l.length ? `<i class="sg">${g}</i>` + l.map(k => { const v = fm[by[k].f](b[k] || 0); return `<span data-k="${k}" data-v="${v}"${by[k].t ? ` data-t="${by[k].t(b)}"` : ''} class="${v === 0 || v === '0%' ? 'z' : ''}">${by[k].n}<b>${v}</b></span>`; }).join('') : ''; }).join('');
 }
 // Iron Resolve: ATK bonus = 1% per DEF point (Physical + Magical, incl. this fight's stacks of hybrid DEF), never more than 50%
@@ -91,21 +92,21 @@ let resetting = false;
 function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
 let run = S.run, mode = 'idle', paused = false, busy = false;
-if (run) { run.flags = run.flags || {}; run.cb = run.cb || []; run.recent = run.recent || []; }     // old saves (Step 3.9 fields)
+if (run) { run.flags = run.flags || {}; run.cb = run.cb || []; run.recent = run.recent || []; run.slots = run.slots || {}; run.spent = run.spent || {}; if (run.cards.openmind) { delete run.cards.openmind; run.slots.skill = 1; } }     // old saves (Step 3.9 fields)
 
 // ---------- hero stats for this run (base + cards + temporary event effects) ----------
 function stats() {
   const p = heroBase();
   if (run) {          // cards and effects are hybrid: replay them on a copy that carries Magical DEF as its `def`, then read it back
-    const q = Object.assign({}, p, { def: p.mdef });
+    const q = Object.assign({}, p, { def: p.mdef, _m: true });
     for (const t of [p, q]) {
-      for (const id in run.cards) if (CARD_BY_ID[id]) for (let i = 0; i < run.cards[id]; i++) CARD_BY_ID[id].f(t);
+      for (const id in run.cards) { const c = CARD_BY_ID[id]; if (!c) continue; if (c.fl) c.fl(t, run.cards[id]); else for (let i = 0; i < run.cards[id]; i++) c.f(t); }
       for (const e of run.effects) t[e.stat] *= e.mult;
     }
     p.mdef = q.def;
   }
-  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); p.dr = Math.min(.8, p.dr); p.steal = Math.min(.1, p.steal); p.vamp = Math.min(.1, p.vamp); p.resil = Math.min(.8, p.resil); if (run && run.comp && run.comp.hp > 0) p.hungerMul *= 1.1;      // Meadow Companion: +10% hunger while he is alive
-  p.arc = S.asks.eq && S.asks.own.includes(S.asks.eq) && ARCSK[S.asks.eq].built !== false ? { id: S.asks.eq, v: S.asks.v[S.asks.eq] || 0 } : null; return p;      // dodge is capped at 55%
+  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); p.dr = Math.min(.8, p.dr); p.steal = Math.min(.2, p.steal); p.vamp = Math.min(.2, p.vamp); p.resil = Math.min(.8, p.resil); if (run && run.comp && run.comp.hp > 0) p.hungerMul *= 1.1;      // Meadow Companion: +10% hunger while he is alive
+  p.arc = S.asks.eq && S.asks.own.includes(S.asks.eq) && ARCSK[S.asks.eq].built !== false ? { id: S.asks.eq, v: Math.min(S.asks.v[S.asks.eq] || 0, ARCSK[S.asks.eq].vars.length - 1) } : null; return p;      // dodge is capped at 55%
 }
 const heal = (amt, p = stats()) => { S.hp = Math.min(p.maxhp, S.hp + amt); };
 
@@ -133,7 +134,7 @@ function syncComp() {       // keeps the Meadow Companion on the street while th
   if (c && c.hp > 0) { if (!a) Scene.addAlly(1, { fx: ALLIES.meadow.fx, sc: ALLIES.meadow.sc, hp: c.hp, max: c.max, comp: true }); else if (a.comp && !a.down) Scene.allyHp(1, c.hp, c.max); }
   else if (a && a.comp && !inFight) Scene.removeComp();       // (a fallen Companion stays lying until the fight is over)
 }
-let inFight = false;
+let inFight = false, curFoe = null, curSt = null, curTeam = [];      // the enemy and allies of the fight in progress (read by the Stats window)
 function showStats() {
   syncComp();
   if (typeof updateCardsBtn === 'function') updateCardsBtn();
@@ -301,16 +302,15 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
     if (i < (d.times || 1) - 1) await wait(130);
   }
   if (d.heal) { const h = Math.round(p.maxhp * d.heal * m); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); showStats(); }
-  if (d.shield) { st.shield = (st.shield || 0) + p.maxhp * d.shield * m; Scene.float('Shield!', col, 'hero'); }
+  if (d.shield) { st.divSh = true; st.shield = (st.shield || 0) + p.maxhp * d.shield * m; Scene.float('Shield!', col, 'hero'); Scene.heroShield(st.shield, p.maxhp); }
   if (e.pack && !hitL.length && (d.dot || d.slow || d.stun)) hitL.push(pickFoe(e));
   for (const t of e.pack ? hitL.filter(x => x.hp > 0) : alive(e) ? [e] : []) {          // status effects: every enemy has its own (packs); the leader's live in st
     const fs = foeFs(t, st, e), tid = t.id || 'enemy';
-    if (d.dot) addDot(fs, { pct: d.dot.pct * m, left: d.dot.n, col }, id === 'venom' ? 'Poisoned' : 'Burning', tid);
+    if (d.dot) addDot(fs, { pct: d.dot.pct * m, left: d.dot.n, col, kind: id === 'venom' ? 'poison' : 'burn' }, id === 'venom' ? 'Poisoned' : 'Burning', tid);
     if (d.slow) { fs.slowK = d.slow.k; fs.slowLeft = d.slow.n; Scene.float('Slowed', col, tid); }
     if (d.stun) { fs.stun = Math.max(fs.stun || 0, d.stun); Scene.float('Stunned!', col, tid, true); }
   }
   if (d.resetCd) for (const x in st.cd) st.cd[x] = Math.max(0, cdEff(SK_ALL[x], p) - 1);                   // Tempest: every cooldown is ready next round
-  if (p.manaSponge && !opt.who) { heal(p.maxhp * p.manaSponge, p); showStats(); }                                         // Mana Sponge
   if (p.spellblade && !opt.who) st.spell = true;                                                                          // Spellblade
   if (p.echo && !opt.echo && alive(e)) await castSkill(e, p, st, id, { echo: true, triggered: true });        // Echo: casts twice, the second does not retrigger
   if (!opt.triggered && !p.bloodPact) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && alive(e) && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
@@ -318,9 +318,8 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
 }
 async function roundStart(e, p, st, turn) {         // start of each round: Inferno Ground, Time Stop (once per fight)
   st.t = turn;
-  if (p.arc && p.arc.id === 'ward' && S.hp > 0) {                                    // Verdant Ward: heal each round (variant 0: 2%, variant 2: 4%, 6% under half HP)
-    const k = p.arc.v === 0 ? .02 : p.arc.v === 2 ? (S.hp < p.maxhp * .5 ? .06 : .04) : 0;
-    if (k) { const h = Math.round(p.maxhp * k); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); showStats(); }
+  if (p.arc && p.arc.id === 'ward' && p.arc.v === 0 && S.hp > 0 && st.shield < p.maxhp * .10) {       // Verdant Ward, Renew: +1% max HP shield each round, up to 10%
+    st.wardOn = true; st.shield = Math.min(p.maxhp * .10, st.shield + p.maxhp * .01); Scene.heroShield(st.shield, p.maxhp);
   }
   if (p.bloodPact) return;
   for (const [id, d] of SKS(p)) {
@@ -340,7 +339,7 @@ async function lowTrig(e, p, st) {                  // Divine Shield: once, belo
 }
 async function tryDeath(e, p, st) {                 // the hero fell: Phoenix Rebirth (revive + blast), then Last Word (1 HP + the damage you took). true = still alive
   const ph = p.sk && p.sk.phoenix && SK_ALL.phoenix;
-  if (ph && !st.once.phoenix && !p.bloodPact) { st.once.phoenix = 1; S.hp = Math.max(1, p.maxhp * ph.revive); Scene.float('Rebirth!', '#ffb050', 'hero', true); GSFX('magic'); showStats(); await wait(400); await castSkill(e, p, st, 'phoenix', { triggered: true }); return true; }
+  if (ph && !st.once.phoenix && !p.bloodPact) { st.once.phoenix = 1; S.hp = Math.max(1, p.maxhp * ph.revive); Scene.float('Rebirth!', '#ffb050', 'hero', true); GSFX('magic'); showStats(); await wait(400); await castSkill(e, p, st, 'phoenix', { triggered: true }); consume('phoenix', 'once per adventure'); return true; }
   if (p.lastWord && !st.lw) { st.lw = 1; S.hp = 1; const dm = Math.max(1, Math.round(st.taken * p.lastWord)); e.hp -= dm; Scene.enemyHp(e.hp, e.maxhp); Scene.hurt('enemy', true); Scene.float('Last Word! ' + dm, '#ff6bd6', 'enemy', true); GSFX('magic'); showStats(); await wait(500); return true; }
   return false;
 }
@@ -389,6 +388,7 @@ async function heroCC(p, st, type, n) {
 async function enemyAttack(e, p, st, src, who) {       // src = who hits (the boss by default; a minion in Step 3.10c), who = its scene id
   src = src || e; who = who || 'enemy';
   await sc(Scene.attack(who));
+  if (p.fward && st.rnd === 1) { Scene.float('Immune!', '#cfe8ff', 'hero'); GSFX('jump'); await wait(250); return; }      // First-Round Ward: no damage in round one
   if (p.parry && Math.random() < p.parry) { Scene.float('Parry!', '#ffd23f', 'hero'); GSFX('jump'); await wait(250); await heroAttack(e, p, st, { mul: 1 }); return; }      // Parry: avoid the hit, counter for 100% ATK
   if (Math.random() < Math.max(0, p.dodge - (src.acc || 0))) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump');
     if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }      // dodges build Iron Resolve too
@@ -406,8 +406,8 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
   if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
   dmg = Math.max(1, Math.round(dmg));
   if (p.copycat && src === e && e.mul > 1) st.copy = Math.round(dmg * p.copycat);          // Copycat: remember the heavy blow
-  let sh = 0; if (st.shield > 0) { sh = Math.min(st.shield, dmg); st.shield -= sh; dmg -= sh; }      // Divine Shield absorbs first
-  S.hp -= dmg; st.taken += dmg; if (p.counterStance) st.counter = true;
+  let sh = 0; if (st.shield > 0) { sh = Math.min(st.shield, dmg); st.shield -= sh; dmg -= sh; if (st.shield <= 0) { st.divSh = false; st.wardOn = false; } Scene.heroShield(st.shield, p.maxhp); }      // Divine Shield absorbs first
+  S.hp -= dmg; st.taken += dmg; if (p.counterStance) st.counter = true; consTick('hit');
   if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }     // Iron Resolve: +hybrid DEF per hit taken this fight (see resolveAtk)
   Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float((dmg > 0 ? '-' + dmg : 'Shield') + (blocked ? ' Block' : ''), blocked ? '#9fd0ff' : DMG_COL[et], 'hero'); GSFX('hurt');
   if (S.hp > 0 && p.swChance && Math.random() < p.swChance) {                            // Second Wind: heal 40% of the raw hit (before DEF/block)
@@ -428,7 +428,7 @@ async function allyAttack(t, a) {          // an ally's normal hit: its ATK agai
 }
 async function compTurn(e, p, st, a) {       // the Companion's turn: Healer mends himself, Caster casts one random owned skill at 50% (a 20% basic hit if none)
   await wait(200);
-  if (a.v === 0) { const h = Math.round(a.max * .02); a.hp = Math.min(a.max, a.hp + h); if (run && run.comp) run.comp.hp = a.hp; Scene.allyHp(a.slot, a.hp, a.max); Scene.float('+' + h, '#7be07b', 'ally' + a.slot); return; }
+  if (a.v === 0) { a.rt = (a.rt || 0) + 1; if (a.rt % 2) return; const h = Math.max(1, Math.round(a.max * .01)); a.hp = Math.min(a.max, a.hp + h); if (run && run.comp) run.comp.hp = a.hp; Scene.allyHp(a.slot, a.hp, a.max); Scene.float('+' + h, '#7be07b', 'ally' + a.slot); return; }
   const ids = Object.keys(p.sk || {}).filter(id => SK_ALL[id] && p.sk[id] > 0);
   if (ids.length) return castSkill(e, p, st, pick(ids), { who: 'ally' + a.slot, pow: .5, echo: true, triggered: true });
   a.atk = Math.max(p.atk, p.mp) * .2; return allyAttack(pickFoe(e), a);
@@ -456,7 +456,7 @@ async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { ke
   if (e.boss && !planted && S.arc === 0 && !window.NO_INTRO) { await bossIntro(e, team); planted = true; }       // Step 3.10d-2: the Boar King's intro cutscene (js/encounters.js); Skip is on screen
   const cm = run && run.comp; if (cm && cm.hp > 0) team.unshift({ id: 'meadow', def: ALLIES.meadow, slot: 1, hp: cm.hp, max: cm.max, atk: 0, df: p.def, mdf: p.mdef, down: false, comp: true, v: cm.v });
   team.forEach(a => { const lv = (p.summonLv || {})[a.id]; if (lv > 1) { const k = 1 + .2 * (lv - 1); a.hp = a.max = Math.round(a.hp * k); a.atk *= k; } });       // card allies grow with the card's level
-  if (!team.length) return fightCore(e, planted, []);
+  if (!team.length) { try { return await fightCore(e, planted, []); } finally { curFoe = null; curSt = null; curTeam = []; } }
   const vt = team.find(a => a.id === 'valkyrie');
   syncComp(); team.forEach(a => { if (a.comp) a.here = true; });       // the Companion is already standing next to you
   team.forEach(a => { if (!a.here) Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
@@ -464,7 +464,7 @@ async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { ke
   inFight = true;
   try { ok = await fightCore(e, planted, team); return ok; }
   finally {
-    inFight = false;
+    inFight = false; curFoe = null; curSt = null; curTeam = []; Scene.heroShield(0, 1);
     { const c = team.find(a => a.comp); if (c && run && run.comp) run.comp.hp = Math.max(0, c.hp); }       // his HP carries over; he never gets back up
     if (ok && vt && opts.out) opts.out.valk = vt.down ? 'knocked' : 'friend';
     if (ok && opts.keep) { /* the ending cutscene lets them go */ }
@@ -477,14 +477,14 @@ async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { ke
 async function fightCore(e, planted, team) {        // planted = the creature is already standing there (an ambusher): it just turns hostile
   if (planted) { Scene.turnHostile(e.maxhp); log(e.intro, 'warn'); }
   else { Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : ''); await sc(Scene.approach()); }
-  Scene.setWalking(false); await wait(450);
+  Scene.setWalking(false); curFoe = e; curTeam = team; await wait(450);
   for (const u of e.packUnits || []) Scene.addMinion(u.slot, { fx: u.fx, sc: u.sc, off: u.off, dy: u.dy, hp: u.hp, max: u.maxhp });       // the helpers of a pack
-  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0, dots: [], skip: 0, supp: 0, ccName: 'Stunned', stun: 0, slowK: 0, slowLeft: 0, cd: {}, once: {}, shield: 0, taken: 0, t: 0, counter: false, spell: false, copy: 0, pact: 0 }, mins = (e.packUnits || []).slice(); e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
+  const p = stats(), st = { attacks: 0, hitTaken: false, resolve: 0, dots: [], skip: 0, supp: 0, ccName: 'Stunned', stun: 0, slowK: 0, slowLeft: 0, cd: {}, once: {}, shield: 0, taken: 0, t: 0, counter: false, spell: false, copy: 0, pact: 0 }, mins = (e.packUnits || []).slice(); curSt = st; e.minUsed = 0; e.mins = mins; e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef };       // mins = the boss's minions (Step 3.10c)
   if (p.underdog && (e.boss || e.elite)) { const k = 1 + p.underdog; p.atk *= k; p.def *= k; p.mdef *= k; Scene.float('Underdog!', '#ffd23f', 'hero'); }      // Underdog: +25% ATK and DEF against bosses and elites
   for (let i = 0; i < (p.coinToss || 0); i++) { if (Math.random() < .5) { p.atk *= 1.5; Scene.float('Heads! +50% ATK', '#ffd23f', 'hero'); } else { p.def *= 1.5; p.mdef *= 1.5; Scene.float('Tails! +50% DEF', '#9fd0ff', 'hero'); } await wait(300); }      // Coin Toss
-  if (p.arc && p.arc.id === 'ward') { const sh = [.15, .25, 0][p.arc.v]; if (sh) { st.shield += p.maxhp * sh; Scene.float('Ward!', '#8fe08f', 'hero'); } }      // Verdant Ward: opening shield
+  if (p.arc && p.arc.id === 'ward') { const sh = [.10, .20][p.arc.v]; st.wardOn = true; st.shield += p.maxhp * sh; Scene.heroShield(st.shield, p.maxhp); Scene.float('Ward!', '#8fe08f', 'hero'); }      // Verdant Ward: opening shield
   for (let turn = 0; turn < 300; turn++) {
-    await roundStart(e, p, st, turn);
+    st.rnd = turn + 1; st.fwardOn = !!p.fward && turn === 0; await roundStart(e, p, st, turn);
     if (DBG.cc) { const t = DBG.cc; DBG.cc = null; await heroCC(p, st, t, 1); }       // debug: stun / freeze / suppress me
     const lost = st.skip > 0; if (lost) { st.skip--; Scene.float(st.ccName + ': turn lost', '#ffd23f', 'hero'); await wait(450); }      // Stunned / Frozen: you skip your turn
     // your turn: normal hits, each can start a combo chain (Overdrive / Hourglass: every 2nd round you get the whole turn twice)
@@ -547,9 +547,9 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   Scene.killEnemy(); GSFX('coin');
   const grp = [e].concat(mins.filter(m => m.group)), xp = grp.reduce((s, u) => s + u.xp, 0), coins = Math.max(1, Math.round(grp.reduce((s, u) => s + u.coin, 0) * T.COIN_MUL * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
-  run.wins = (run.wins || 0) + 1;                               // Veteran counts these
+  run.wins = (run.wins || 0) + 1; consTick('fight');                               // Veteran counts these
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
-  { const c = team.find(a => a.comp); if (c) { if (c.down) log('Your companion has fallen and cannot get up.', 'warn'); else { if (c.v === 0) { const h = Math.round(p.maxhp * .025); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); } log(`Companion: ${Math.ceil(c.hp)}/${c.max} HP.`, 'muted'); } } }
+  { const c = team.find(a => a.comp); if (c) { if (c.down) log('Your companion has fallen and cannot get up.', 'warn'); else { if (c.v === 0) { const h = Math.round(p.maxhp * .05); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); } log(`Companion: ${Math.ceil(c.hp)}/${c.max} HP.`, 'muted'); } } }
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
   log(`You defeated ${e.name}${grp.length > 1 ? ' and ' + (grp.length - 1) + ' more' : ''}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   showStats(); await wait(700);
@@ -578,12 +578,17 @@ const TYPE_NAME = { skill: 'Skill', unique: 'Unique', stat: 'Stat', mythic: 'Myt
 const HERO_KEY = { ranger1: 'archer', ranger2: 'scout', ranger3: 'warden' };      // hero-only cards (c.hero) use these short names
 const owned = id => (run.cards[id] || 0);
 const slotCards = s => CARDS_ALL.filter(c => c.slot === s && owned(c.id) > 0);
-const slotMax = s => (SLOT_MAX[s] || 0) + (s === 'skill' && owned('openmind') ? 1 : 0);      // Open Mind: +1 Skill slot
+const slotMax = s => (SLOT_MAX[s] || 0) + ((run.slots || {})[s] || 0);      // Slot Scroll: +1 slot of the type you chose
+const SCROLL_TYPES = ['skill', 'unique', 'stat'], scrollFree = () => SCROLL_TYPES.filter(t => !((run.slots || {})[t]));       // [placeholder] at most +1 per type
+// Consumables (4d-10): a card with `cons: {on, n}` removes itself when its rule fires. on: 'save' (it saved you), 'use' (picked: instant), 'hit' (you take a hit), 'fight' (n fights won).
+// A spent card leaves its slot and cannot be found again this adventure (run.spent).
+function consume(id, why) { const c = CARD_BY_ID[id]; if (!c || !owned(id)) return; delete run.cards[id]; (run.spent = run.spent || {})[id] = 1; if (run.cons) delete run.cons[id]; log(`${c.n} is spent${why ? ' (' + why + ')' : ''}.`, 'warn'); updateCardsBtn(); }
+function consTick(on) { if (!run) return; for (const id in run.cards) { const c = CARD_BY_ID[id]; if (!c || !c.cons || c.cons.on !== on) continue; if (on === 'fight') { run.cons = run.cons || {}; run.cons[id] = (run.cons[id] == null ? c.cons.n : run.cons[id]) - 1; if (run.cons[id] > 0) continue; } consume(id); } }
 const slotFull = s => slotCards(s).length >= slotMax(s);
 const upGain = (u, c) => Math.min((UP_TABLE[u] || {})[c.r] || 0, c.max - owned(c.id));
-const upTargets = u => CARDS_ALL.filter(c => c.slot !== 'mythic' && owned(c.id) > 0 && upGain(u, c) > 0);
+const upTargets = u => CARDS_ALL.filter(c => c.slot !== 'mythic' && !c.cons && owned(c.id) > 0 && upGain(u, c) > 0);
 const ALLY_CARDS = ['stray', 'squire', 'clone'];       // cards that add an ally to summon slot 1: hidden while the Companion holds it (hero + 2 allies at most)
-const cardOk = c => !owned(c.id) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
+const cardOk = c => !owned(c.id) && !(run.spent || {})[c.id] && !(c.id === 'slotscroll' && !scrollFree().length) && !(c.fam && CARDS_ALL.some(o => o.fam === c.fam && owned(o.id))) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
 const slotBar = () => ['skill', 'unique', 'stat', 'mythic'].map(s => `${TYPE_NAME[s]} ${slotCards(s).length}/${slotMax(s)}`).join(' · ');
 const skipCoins = () => Math.round(6 * (1 + .5 * S.arc));                        // [placeholder] Skip reward
 function wpick(list, w) {                                                         // weighted pick, removes the item from list
@@ -612,7 +617,8 @@ function buildOffer(mythicOnly) {
     up = { id: 'up_' + u, n: 'Upgrade', r: u, type: 'upgrade', d: 'Choose one of your cards to level up. Stronger rarity upgrades more levels.' };
   }
   const out = [], forceLeg = lp >= LEG_GUARANTEE && !(up && up.r === 'legendary');            // soft guarantee after LEG_GUARANTEE offers without a Legendary
-  while (out.length < (up ? 2 : 3) && pool.length) { const c = pickCard(forceLeg && !out.length); if (!c) break; out.push(c); }
+  const nOff = 3 + (owned('wideoffer') ? 1 : 0);                                  // Wide Offer: 4 cards
+  while (out.length < (up ? nOff - 1 : nOff) && pool.length) { const c = pickCard(forceLeg && !out.length); if (!c) break; out.push(c); }
   if (up) out.splice(Math.floor(Math.random() * (out.length + 1)), 0, up);
   run.pity = out.some(c => RANK[c.r] >= 1) ? 0 : pity + 1;
   run.lpity = out.some(c => c.r === 'legendary') ? 0 : lp + 1;
@@ -636,16 +642,21 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
   $('cardOv').classList.toggle('mythic', mythic); $('cardOv').classList.add('on'); SFX('open_001');
   return new Promise(res => {
     const done = () => { $('cardOv').classList.remove('on'); showStats(); drawTrack(); save(); res(); };
+    const useScroll = () => {         // Slot Scroll: pick a type, +1 slot, the card is never stored
+      const f = scrollFree(); $('cardSub').textContent = 'Which type gets a new slot?'; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
+      $('cardList').innerHTML = f.map((t, i) => `<button class="card" data-i="${i}" style="--rc:${RARITY.legendary.color}"><span class="cic">${CICON[t]}</span><span class="ctx"><b>${TYPE_NAME[t]} slot</b><span>${slotCards(t).length}/${slotMax(t)} now</span></span></button>`).join('');
+      listen(i => { const t = f[i]; (run.slots = run.slots || {})[t] = 1; GSFX('select'); log(`Slot Scroll: +1 ${TYPE_NAME[t]} slot.`, 'good'); done(); });
+    };
     const learn = c => { run.cards[c.id] = 1; GSFX('select'); log('Learned ' + c.n + '.', 'good'); done(); };
     const listen = fn => $('cardList').querySelectorAll('.card').forEach(b => b.onclick = () => fn(+b.dataset.i));
     const showOffer = () => {
       $('cardSub').textContent = mythic ? 'The altar grants a gift. Choose one.' : 'Level ' + run.lv + '! Pick a card.';
       $('cardSlots').textContent = slotBar();
-      $('cardList').innerHTML = offer.map((c, i) => cardBtn(c, i, c.type === 'upgrade' ? '' : slotFull(c.slot) ? 'swap' : 'Lv 1/' + c.max)).join('');
+      $('cardList').innerHTML = offer.map((c, i) => cardBtn(c, i, c.type === 'upgrade' ? '' : c.instant ? 'use' : slotFull(c.slot) ? 'swap' : c.max > 1 ? 'Lv 1/' + c.max : '')).join('');
       $('cardBack').style.display = 'none';
       $('cardSkip').style.display = mythic ? 'none' : ''; $('cardSkip').textContent = `Skip (+${skipCoins()} coins)`;
       $('cardSkip').onclick = () => { gain(skipCoins(), 0); GSFX('coin'); log(`You skip the pick. +${skipCoins()} coins.`, 'muted'); done(); };
-      listen(i => { const c = offer[i]; c.type === 'upgrade' ? showTargets(c) : slotFull(c.slot) ? showSwap(c) : learn(c); });
+      listen(i => { const c = offer[i]; c.type === 'upgrade' ? showTargets(c) : c.instant ? useScroll() : slotFull(c.slot) ? showSwap(c) : learn(c); });
     };
     const sub = (txt, list, tags, fn) => {          // second screen (choose an upgrade target / a card to replace) with a Back button
       $('cardSub').textContent = txt; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
@@ -669,7 +680,7 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
 }
 // ---- the Cards window (button under the backpack): Stat | Unique | Skill columns, Mythic underneath. Cards past a type's slot count (debug) get a dashed border and the header turns red.
 const bySlotRank = (a, b) => RANK[b.r] - RANK[a.r] || a.n.localeCompare(b.n);
-const cardTip = c => `<b>${c.n}</b> · ${RARITY[c.r].name} ${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${c.d}`;
+const cardTip = c => `<b>${c.n}</b> · ${RARITY[c.r].name} ${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${c.at && owned(c.id) ? c.at[owned(c.id) - 1] : c.d}`;
 function updateCardsBtn() { $('cardsN').textContent = run ? CARDS_ALL.filter(c => owned(c.id)).length : 0; }
 function renderCards() {
   const cols = $('cardsCols'), my = $('cardsMyth'); $('cardsInfo').textContent = 'Tap a card to read it.';
@@ -804,9 +815,9 @@ async function npcMeet(force) {                  // force = a role id, for testi
 
 // ---------- run flow ----------
 function newRun() {
-  run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, pity: 0, luck: 0, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [] };
+  run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, pity: 0, luck: 0, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [], slots: {}, spent: {} };
   if (S.arc === 0) run.story = { id: 'valkyrie', day: 1 + Math.floor(Math.random() * (run.arcDays - 1)), done: false };       // Step 3.10d: she lies wounded on one random day before the boss day (Arc 1 only; old saves have no story)
-  { const p0 = stats(); if (p0.arc && p0.arc.id === 'meadow') { const mx = Math.round(p0.maxhp * ((ROLES[hero().role] || {}).compHp || 3)); run.comp = { hp: mx, max: mx, v: p0.arc.v }; } }       // Meadow Companion: set when the run starts
+  { const p0 = stats(); if (p0.arc && p0.arc.id === 'meadow') { const mx = Math.round(p0.maxhp * ((ROLES[hero().role] || {}).compHp || 1.75)); run.comp = { hp: mx, max: mx, v: p0.arc.v }; } }       // Meadow Companion: set when the run starts
   planDay(); $('log').innerHTML = '';
   log('Day 1. You set out down ' + stage(S.arc).name + '.'); if (stage(S.arc).story) log(stage(S.arc).story, 'warn'); log('Tap CONTINUE for the next encounter.', 'muted'); save();
 }
@@ -827,7 +838,7 @@ async function nextStep() {
     const p = stats();
     if (S.hunger > 0) S.hunger = Math.max(0, S.hunger - T.HUNGER_STEP * p.hungerMul);
     else { const l = Math.max(1, Math.round(p.maxhp * T.STARVE_HP)); S.hp = Math.max(1, S.hp - l); log('Starving... -' + l + ' HP.', 'warn'); Scene.float('-' + l, '#ff6b6b', 'hero'); }
-    if (run.comp && run.comp.hp > 0) run.comp.hp = Math.min(run.comp.max, run.comp.hp + run.comp.max * .005);       // Companion: +0.5% max HP per step
+    if (run.comp && run.comp.hp > 0) run.comp.hp = Math.min(run.comp.max, run.comp.hp + run.comp.max * .002);       // Companion: +0.2% max HP per step
     showStats(); Scene.setWalking(true); await wait(700);
     const n = run.plan[run.node];
     if (!await resolve(n)) return await lose();          // `await`, so the finally below does not restart walking while the death message is open
@@ -974,7 +985,7 @@ function eatSel() {
   if (run) { const p = stats(); if (p.glutton) { heal(p.maxhp * .1 * p.glutton, p); run.effects.push({ stat: 'atk', mult: 1 + .15 * p.glutton, fights: 2 }); log('Glutton: +' + 10 * p.glutton + '% HP and +' + 15 * p.glutton + '% ATK for 2 fights.', 'good'); } }       // Glutton
   showStats(); renderBag(); save();
 }
-$('bagBtn').onclick = () => { bagSel = -1; renderBag(); $('bagOv').classList.add('on'); SFX('open_001'); };   // just a window: the run is not paused, but CONTINUE is covered
+$('bagOv').onclick = e => { if (e.target === $('bagOv')) $('bagOv').classList.remove('on'); };   // just a window: the run is not paused, but CONTINUE is covered
 $('bagClose').onclick = () => { $('bagOv').classList.remove('on'); SFX('close_001'); };
 $('bagEat').onclick = eatSel;
 renderBag();
@@ -1163,7 +1174,7 @@ function openDebug() {
 function closeDebug() { $('dbgOv').classList.remove('on'); paused = dbgWasPaused; Scene.setPaused(paused); }
 function showDebugCards() {                      // every card (80), forced into the run: ignores slots. * = effect not built yet
   const box = $('dbgCards');
-  const TO = { skill: 0, unique: 1, stat: 2 }, list = CARDS_ALL.slice().sort((a, b) => RANK[a.r] - RANK[b.r] || (TO[a.type] ?? 3) - (TO[b.type] ?? 3) || a.n.localeCompare(b.n));
+  const TO = { skill: 0, unique: 1, stat: 2 }, list = CARDS_ALL.filter(c => !c.instant).sort((a, b) => RANK[a.r] - RANK[b.r] || (TO[a.type] ?? 3) - (TO[b.type] ?? 3) || a.n.localeCompare(b.n));
   box.innerHTML = list.map((c, i) => (i && list[i - 1].r === c.r ? '' : `<div class="dh" style="color:${RARITY[c.r].color}">${RARITY[c.r].name}</div>`) +
     `<button data-id="${c.id}" style="--rc:${RARITY[c.r].color}">${c.live ? '' : '* '}${c.n} <b>${owned(c.id) ? ROMAN[owned(c.id)] : ''}</b><em>${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}</em></button>`).join('');
   box.classList.add('on');
@@ -1186,3 +1197,88 @@ function showDebugRoles() {
   box.querySelectorAll('button').forEach(b => b.onclick = () => { closeDebug(); debugEncounter(b.dataset.k, b.dataset.id); });
 }
 $('dbgClose').onclick = closeDebug;
+
+// Menu + full stat view (Step 4d-8a)
+const DT_NAME = { phys: 'Physical', mag: 'Magical', hyb: 'Hybrid' };
+function abilLines(e) {
+  const a = e.abil || {}, l = [], pc = x => Math.round(x * 100) + '%';
+  if (a.heavy) l.push(`<b>Heavy blow</b>: every ${a.heavy.every}th round its first hit does ${a.heavy.mul}x damage.`);
+  if (a.enrage) l.push(`<b>Enrage</b>: below ${pc(a.enrage.at)} HP its ATK rises by ${pc(a.enrage.atk)}.`);
+  if (a.minions) l.push(`<b>Backup</b>: calls helpers at ${a.minions.at.map(x => pc(x)).join(' and ')} HP.`);
+  if (e.pack) l.push('<b>Pack</b>: fights with helpers at its side.');
+  return l;
+}
+function statViews() {       // [{tab, title, sub(), html(), extra}] for you, each ally and the enemy
+  const v = [], p = stats(), h = hero(), r = run;
+  v.push({ tab: 'You', title: h.name, sub: () => `HP ${Math.max(0, Math.ceil(S.hp == null ? p.maxhp : S.hp))}/${p.maxhp}${r ? ' · Level ' + r.lv : ''} · Threat ${r1(p.threat)}`, html: () => statSheet(stats(), h, true), extra: [] });
+  const al = curFoe ? curTeam : (r && r.comp && r.comp.hp > 0 ? [{ comp: true, def: ALLIES.meadow, hp: r.comp.hp, max: r.comp.max, atk: 0, df: p.def, mdf: p.mdef, v: r.comp.v }] : []);
+  for (const a of al) {
+    const vr = a.comp && ARCSK.meadow.vars[a.v || 0], vn = vr ? (typeof vr === 'string' ? vr : vr.n || vr.name || '') : '';
+    v.push({ tab: a.def.name, title: a.def.name + (vn ? ' · ' + vn : ''), sub: () => `HP ${Math.max(0, Math.ceil(a.hp))}/${a.max}${a.down ? ' · down' : ''} · Threat ${r1(a.def.threat)}`,
+      html: () => statSheet({ maxhp: a.max, atk: a.atk, mp: 0, def: a.df, mdef: a.mdf }, null, true), extra: a.comp ? ['<b>Companion</b>: no attack of his own; he takes hits for you.'] : [] });
+  }
+  if (curFoe) { const e = curFoe;
+    v.push({ tab: e.name, title: e.name, sub: () => `HP ${Math.max(0, Math.ceil(e.hp))}/${e.maxhp} · ${DT_NAME[e.dtype] || 'Physical'} damage`,
+      html: () => statSheet({ maxhp: e.maxhp, atk: e.atk, mp: 0, def: e.def, mdef: e.mdef == null ? e.def : e.mdef, combo: e.combo || 0 }, null, true), extra: abilLines(e) }); }
+  return v;
+}
+let stView = 0;
+function renderStatView(keep) {
+  const vs = statViews(); stView = Math.min(stView, vs.length - 1); const v = vs[stView];
+  $('stTabs').innerHTML = vs.map((x, i) => `<button class="stab${i === stView ? ' on' : ''}" data-i="${i}">${x.tab}</button>`).join('');
+  $('stTitle').textContent = v.title; $('stSub').textContent = v.sub();
+  if (!keep) { $('stBody').innerHTML = v.html(); $('stAbil').innerHTML = v.extra.map(x => `<p>${kw(x)}</p>`).join(''); }
+  $('stTabs').querySelectorAll('.stab').forEach(b => b.onclick = () => { stView = +b.dataset.i; renderStatView(); });
+}
+function openStats(i) { stView = i || 0; renderStatView(); $('statOv').classList.add('on'); SFX('open_001'); }
+$('stClose').onclick = () => { $('statOv').classList.remove('on'); SFX('close_001'); };
+setInterval(() => { if ($('statOv').classList.contains('on')) { const open = document.querySelector('#stBody .stip'); renderStatView(!!open); } }, 500);
+$('cv').addEventListener('click', e => {         // tap the enemy (right) or yourself / an ally (left) for the full stat view
+  if (!run || document.body.classList.contains('cut') || (mode !== 'run' && !curFoe)) return; const r = $('cv').getBoundingClientRect(), x = (e.clientX - r.left) / r.width, vs = statViews();
+  if (x > .5) { if (curFoe) openStats(vs.length - 1); } else openStats(x < .2 && vs.length > (curFoe ? 2 : 1) ? 1 : 0);
+});
+const menuClose = () => $('menuDd').classList.remove('on');
+$('menuBtn').onclick = e => { e.stopPropagation(); $('menuDd').classList.toggle('on'); SFX('click_001'); };
+document.addEventListener('click', e => { if (!e.target.closest('#menuDd, #menuBtn')) menuClose(); });
+$('mBag').onclick = () => { menuClose(); bagSel = -1; renderBag(); $('bagOv').classList.add('on'); SFX('open_001'); };      // just a window: the run is not paused, but CONTINUE is covered
+$('mGlo').onclick = () => { menuClose(); openGlossary(); };
+$('mSet').onclick = () => { menuClose(); $('setOv').classList.add('on'); SFX('open_001'); };
+$('mStat').onclick = () => { menuClose(); openStats(0); };
+$('setClose').onclick = () => { $('setOv').classList.remove('on'); SFX('close_001'); };
+
+// ---- Effect row (Step 4d-8b): your buffs / debuffs under the hunger row, the enemy's statuses on the enemy; tap one to read it ----
+function heroEffs() {
+  const o = [];
+  if (run) for (const x of run.effects || []) { const id = { atk: 'atk', def: 'def', maxhp: 'hp' }[x.stat]; if (!id) continue; o.push({ id: id + (x.mult >= 1 ? 'Up' : 'Down'), d: (x.mult >= 1 ? '+' : '-') + Math.round(Math.abs(x.mult - 1) * 100) + '%, ' + x.fights + (x.fights === 1 ? ' fight' : ' fights') }); }
+  const st = curSt; if (st) {
+    if (st.fwardOn) o.push({ id: 'fward', d: 'this round' });
+    if (st.resolve > 0) o.push({ id: 'resolve', d: st.resolve + (st.resolve === 1 ? ' stack' : ' stacks') });
+    if (st.shield > 0) { if (st.divSh) o.push({ id: 'shield', d: Math.ceil(st.shield) + ' left' }); if (st.wardOn) o.push({ id: 'ward', d: Math.ceil(st.shield) + ' left' }); }
+    if (st.skip > 0) o.push({ id: st.ccName === 'Frozen' ? 'frozen' : 'stun', d: st.skip + (st.skip === 1 ? ' turn' : ' turns') });
+    if (st.supp > 0) o.push({ id: 'suppress', d: st.supp + (st.supp === 1 ? ' round' : ' rounds') });
+  }
+  return o;
+}
+function foeEffs() {
+  if (!curFoe || !curSt) return [];
+  const us = curFoe.pack ? aliveFoes(curFoe) : [curFoe], c = { burn: 0, poison: 0, slow: 0, foeStun: 0 };
+  for (const t of us) { const fs = foeFs(t, curSt, curFoe); for (const d of fs.dots || []) c[d.kind || 'burn']++; if (fs.slowLeft > 0) c.slow++; if (fs.stun > 0) c.foeStun++; }
+  return Object.keys(c).filter(k => c[k] > 0).map(k => ({ id: k, d: (k === 'burn' || k === 'poison' ? c[k] + (c[k] === 1 ? ' stack' : ' stacks') : us.length > 1 ? c[k] + ' of ' + us.length : '') }));
+}
+const effN = d => { const m = /^(\d+) stacks?/.exec(d); const n = m ? +m[1] : 0; return n > 1 ? n : 0; };
+const effHtml = l => l.map(x => { const f = EFFECTS[x.id], n = effN(x.d); return `<span class="eff" data-id="${x.id}" data-d="${x.d}" style="--c:${f.col}"><svg viewBox="0 0 20 20"><path d="${EFF_IC[f.ic]}" fill-rule="evenodd"/></svg>${f.b ? `<i class="${f.b}"></i>` : ''}${n ? `<u>${n}</u>` : ''}</span>`; }).join('');
+let effLast = ['', ''];
+function renderEffs() {
+  const h = effHtml(heroEffs()), f = effHtml(foeEffs());
+  if (h !== effLast[0]) { $('effRow').innerHTML = h; effLast[0] = h; }
+  if (f !== effLast[1]) { $('foeEff').innerHTML = f; effLast[1] = f; }
+}
+setInterval(renderEffs, 250);
+document.addEventListener('click', e => {
+  const old = document.querySelector('.etip'), el = e.target.closest && e.target.closest('.eff'), same = old && el && old.dataset.id === el.dataset.id && old.parentElement === el.parentElement;
+  if (old) old.remove(); if (!el || same) return;
+  const f = EFFECTS[el.dataset.id], box = el.parentElement, tip = document.createElement('div'); tip.className = 'etip'; tip.dataset.id = el.dataset.id;
+  tip.innerHTML = `<b>${f.n}</b>${el.dataset.d ? ' <em>' + el.dataset.d + '</em>' : ''}<br>${kw(f.t)}`; box.appendChild(tip);
+  const cx = el.offsetLeft + el.offsetWidth / 2, left = Math.max(0, Math.min(cx - tip.offsetWidth / 2, box.clientWidth - tip.offsetWidth)); tip.style.left = left + 'px'; tip.style.setProperty('--ax', (cx - left) + 'px');
+  SFX('click_001');
+});

@@ -64,7 +64,7 @@ const Scene = (() => {
   const fighter = who => who === 'hero' ? hero : who === 'enemy' ? enemy : minionOf(who) || allyOf(who);
   // gone = talking creatures left planted on the road when you walked on: they scroll out of the screen instead of vanishing
   let enemy = null, shake = 0, freeze = 0, appr = null, apprStop = null, bars = 0, barsT = 0, flashA = 0, raiders = [], gone = [], feather = null; const puffs = []; const floats = [], projs = [], bubbles = [], pending = new Set();
-  const heroHp = { hp: 0, max: 1, show: false };
+  const heroHp = { hp: 0, max: 1, show: false, sh: 0 };
   const eTop = e => Rig.top(e.fx) * e.sc;                                                    // height of the fighter above its feet (units)
   const hTop = () => heroDef.legacy ? 250 : Rig.top(heroDef.spr);
   const meleeDist = () => { const eu = enemy ? enemy.wx - camX : ENEMY_X * VIEW; return Math.max(0, eu - (165 + (enemy && enemy.boss ? 55 : 0)) - HERO_X * VIEW); };
@@ -185,12 +185,13 @@ const Scene = (() => {
   }
 
   // HP bar with numbers, drawn under a fighter's feet; bosses/elites also get a name tag
-  function hpBar(x, feet, hp, max, color, name, gold, w) {
+  function hpBar(x, feet, hp, max, color, name, gold, w, sh) {
     const bw = (w || 170) * k, bh = 26 * k, by = feet + 22 * k, r = Math.max(0, Math.min(1, hp / max));
     ctx.fillStyle = '#2b1d14'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - bw / 2 - 4 * k, by - 4 * k, bw + 8 * k, bh + 8 * k, 10 * k) : ctx.rect(x - bw / 2 - 4 * k, by - 4 * k, bw + 8 * k, bh + 8 * k); ctx.fill();
     ctx.fillStyle = '#5a3d27'; ctx.fillRect(x - bw / 2, by, bw, bh);
     ctx.fillStyle = color; ctx.fillRect(x - bw / 2, by, bw * r, bh);
     ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fillRect(x - bw / 2, by, bw * r, bh * .35);
+    if (sh > 0) { const sr = Math.min(1, sh / max); ctx.fillStyle = 'rgba(205,214,222,.82)'; ctx.fillRect(x - bw / 2, by, bw * sr, bh); ctx.strokeStyle = '#8f9aa5'; ctx.lineWidth = 2 * k; ctx.strokeRect(x - bw / 2, by, bw * sr, bh); }       // shield: a grey layer over the bar, as wide as the shield is next to max HP
     ctx.font = `${Math.round(30 * k)}px KF, sans-serif`; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = 7 * k; ctx.strokeStyle = '#2b1d14';
     const t = Math.max(0, Math.ceil(hp)) + '/' + Math.round(max); ctx.strokeText(t, x, by + bh * .82); ctx.fillStyle = '#fff'; ctx.fillText(t, x, by + bh * .82);
     if (name) { ctx.font = `${Math.round(36 * k)}px KF, sans-serif`; ctx.lineWidth = 8 * k; ctx.strokeText(name, x, by + bh + 42 * k); ctx.fillStyle = gold ? '#ffd23f' : '#ffe9c9'; ctx.fillText(name, x, by + bh + 42 * k); }
@@ -277,7 +278,7 @@ const Scene = (() => {
       if (m.alpha > .5 && !m.dying) hpBar(ebx + m.off * k, my, m.hpNow, m.hpMax, '#ff8a5a', '', false, 110);
       ctx.globalAlpha = 1;
     }
-    if (heroHp.show) hpBar(hbx, feet, heroHp.hp, heroHp.max, '#6bd36b');
+    if (heroHp.show) hpBar(hbx, feet, heroHp.hp, heroHp.max, '#6bd36b', '', false, 0, heroHp.sh);
     for (const p of projs) drawProj(p);
     // floating numbers / texts
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
@@ -430,6 +431,7 @@ const Scene = (() => {
     approach(stop) { return mkPromise(res => { if (!enemy) return res(); appr = res; apprStop = stop != null ? stop : null; }); },     // stop = screen units from the left to stop at (a standoff); default = fighting distance
     attack,                                         // resolves when the hit lands (dash+strike or projectile)
     enemyHp(hp, max) { if (enemy) { enemy.hpNow = hp; if (max) enemy.hpMax = max; } },
+    heroShield(sh, max) { heroHp.sh = sh > 0 ? Math.min(sh, (max || 1) * 1) : 0; },
     heroHp(hp, max, show) { heroHp.hp = hp; heroHp.max = max; heroHp.show = show; },
     setSpeed(x) { fxSpeed = x; },
     setArc(a, th) { if (a === arcIdx) return; arcIdx = a; theme = th || {}; loadArc(a); },
