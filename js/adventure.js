@@ -104,7 +104,8 @@ function stats() {
     }
     p.mdef = q.def;
   }
-  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); p.dr = Math.min(.8, p.dr); p.steal = Math.min(.1, p.steal); p.vamp = Math.min(.1, p.vamp); p.resil = Math.min(.8, p.resil); p.arc = S.asks.eq && S.asks.own.includes(S.asks.eq) && ARCSK[S.asks.eq].built !== false ? { id: S.asks.eq, v: S.asks.v[S.asks.eq] || 0 } : null; return p;      // dodge is capped at 55%
+  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); p.dr = Math.min(.8, p.dr); p.steal = Math.min(.1, p.steal); p.vamp = Math.min(.1, p.vamp); p.resil = Math.min(.8, p.resil); if (run && run.comp && run.comp.hp > 0) p.hungerMul *= 1.1;      // Meadow Companion: +10% hunger while he is alive
+  p.arc = S.asks.eq && S.asks.own.includes(S.asks.eq) && ARCSK[S.asks.eq].built !== false ? { id: S.asks.eq, v: S.asks.v[S.asks.eq] || 0 } : null; return p;      // dodge is capped at 55%
 }
 const heal = (amt, p = stats()) => { S.hp = Math.min(p.maxhp, S.hp + amt); };
 
@@ -127,7 +128,14 @@ function drawTrack() {
   }).join('');
 }
 const r1 = x => Math.round(x * 10) / 10;
+function syncComp() {       // keeps the Meadow Companion on the street while the run lasts: appears with the run, HP bar follows run.comp, gone when he falls or the run ends
+  const al = Scene._allies(), a = al[1], c = run && run.comp;
+  if (c && c.hp > 0) { if (!a) Scene.addAlly(1, { fx: ALLIES.meadow.fx, sc: ALLIES.meadow.sc, hp: c.hp, max: c.max, comp: true }); else if (a.comp && !a.down) Scene.allyHp(1, c.hp, c.max); }
+  else if (a && a.comp && !inFight) Scene.removeComp();       // (a fallen Companion stays lying until the fight is over)
+}
+let inFight = false;
 function showStats() {
+  syncComp();
   if (typeof updateCardsBtn === 'function') updateCardsBtn();
   const p = stats(), r = run;
   if (S.hp == null) S.hp = p.maxhp; S.hp = Math.min(S.hp, p.maxhp);          // HP carries over between runs (capped at the current max)
@@ -271,11 +279,12 @@ const SK_COL = { spark: '#ffe14d', frost: '#8fd8ff', fireball: '#ff8a3d', venom:
 const SKS = p => Object.keys(p.sk || {}).map(id => [id, SK_ALL[id]]).filter(([, d]) => d && d.trig);     // castable skills (passives like Echo have no trigger)
 const cdEff = (d, p) => Math.max(1, Math.round((d.trig.cd + (p.echo ? 1 : 0)) * (p.cdMul || 1)));         // Echo +1, Overclock x0.5
 async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (no crit) on the first living minion or the boss (or all of them), then burn/poison, slow, stun, heal, shield
-  if (st.supp > 0) return false;                      // Suppressed: no skills
+  if (st.supp > 0 && !opt.who) return false;          // Suppressed: no skills (the Companion is not suppressed)
   const d = SK_ALL[id], lv = p.sk[id], col = SK_COL[id] || '#c58bff', ign = Math.min(.95, (d.ign || 0) + (p.arcPen || 0) + penOf(p, d.type || 'mag'));
-  let m = 1 + (d.up == null ? .2 : d.up) * (lv - 1); if (SK_FIRE.has(id) && p.fireUp) m *= 1 + p.fireUp; if (p.skillMul) m *= p.skillMul;
-  if (p.castCost) { S.hp = Math.max(1, S.hp - S.hp * p.castCost); showStats(); }                            // Overclock: each cast costs HP
-  Scene.float(d.n + '!', col, 'hero'); GSFX('magic'); await wait(220);
+  let m = 1 + (d.up == null ? .2 : d.up) * (lv - 1); if (SK_FIRE.has(id) && p.fireUp) m *= 1 + p.fireUp; if (p.skillMul) m *= p.skillMul; if (opt.pow) m *= opt.pow;       // opt.who / opt.pow: cast by the Companion, at part power
+  const wh = opt.who || 'hero';
+  if (p.castCost && !opt.who) { S.hp = Math.max(1, S.hp - S.hp * p.castCost); showStats(); }                            // Overclock: each cast costs HP
+  Scene.float(d.n + '!', col, wh); GSFX('magic'); await wait(220);
   if (d.mul) for (let i = 0; i < (d.times || 1) && e.hp > 0; i++) {
     const living = (e.mins || []).filter(x => x.hp > 0), tgs = d.area ? living.concat([e]) : [living[0] || e];
     for (const t of tgs) {
@@ -296,8 +305,8 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
     if (d.stun) { st.stun = Math.max(st.stun, d.stun); Scene.float('Stunned!', col, 'enemy', true); }
   }
   if (d.resetCd) for (const x in st.cd) st.cd[x] = Math.max(0, cdEff(SK_ALL[x], p) - 1);                   // Tempest: every cooldown is ready next round
-  if (p.manaSponge) { heal(p.maxhp * p.manaSponge, p); showStats(); }                                         // Mana Sponge
-  if (p.spellblade) st.spell = true;                                                                          // Spellblade
+  if (p.manaSponge && !opt.who) { heal(p.maxhp * p.manaSponge, p); showStats(); }                                         // Mana Sponge
+  if (p.spellblade && !opt.who) st.spell = true;                                                                          // Spellblade
   if (p.echo && !opt.echo && e.hp > 0) await castSkill(e, p, st, id, { echo: true, triggered: true });        // Echo: casts twice, the second does not retrigger
   if (!opt.triggered && !p.bloodPact) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && e.hp > 0 && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
   await wait(180);
@@ -388,11 +397,18 @@ async function allyAttack(t, a) {          // an ally's normal hit: its ATK agai
   t.hp -= dmg; Scene.hurt(id, false); if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp); GSFX('bump'); Scene.float(dmg, '#bfe3ff', id);
   if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`${a.def.name} takes down the ${t.name}!`, 'good'); }
 }
+async function compTurn(e, p, st, a) {       // the Companion's turn: Healer mends himself, Caster casts one random owned skill at 50% (a 20% basic hit if none)
+  await wait(200);
+  if (a.v === 0) { const h = Math.round(a.max * .02); a.hp = Math.min(a.max, a.hp + h); if (run && run.comp) run.comp.hp = a.hp; Scene.allyHp(a.slot, a.hp, a.max); Scene.float('+' + h, '#7be07b', 'ally' + a.slot); return; }
+  const ids = Object.keys(p.sk || {}).filter(id => SK_ALL[id] && p.sk[id] > 0);
+  if (ids.length) return castSkill(e, p, st, pick(ids), { who: 'ally' + a.slot, pow: .5, echo: true, triggered: true });
+  a.atk = Math.max(p.atk, p.mp) * .2; return allyAttack((e.mins || []).find(m => m.hp > 0) || e, a);
+}
 async function enemyAttackAlly(e, a, src, who) {     // the enemy (or a minion) runs to the ally (past the hero) and hits it
   src = src || e; who = who || 'enemy';
   await sc(Scene.attack(who, Scene.laneOff(a.slot)));
   const et = src.dtype || 'phys', dmg = Math.max(1, Math.round(reduceT(src.atk * (src.mul || 1) * rnd(.9, 1.1), a.df, a.mdf, et, 0)));
-  a.hp = Math.max(0, a.hp - dmg); Scene.allyHp(a.slot, a.hp, a.max); Scene.hurt('ally' + a.slot, dmg > a.max * .15); Scene.float('-' + dmg, DMG_COL[et], 'ally' + a.slot); GSFX('hurt');
+  a.hp = Math.max(0, a.hp - dmg); if (a.comp && run && run.comp) run.comp.hp = a.hp; Scene.allyHp(a.slot, a.hp, a.max); Scene.hurt('ally' + a.slot, dmg > a.max * .15); Scene.float('-' + dmg, DMG_COL[et], 'ally' + a.slot); GSFX('hurt');
   if (a.hp <= 0) { a.down = true; await wait(250); Scene.allyDown(a.slot); Scene.float('Down!', '#ff9f9f', 'ally' + a.slot); log(`${a.def.name} is knocked down!`, 'warn'); }
 }
 async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a target by weight (threat); the hero is the only target when no ally is standing
@@ -406,23 +422,29 @@ async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a 
 }
 async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { keep: true } leaves a surviving team on screen for the ending cutscene; opts.out.valk = 'friend' | 'knocked' says how she ended
   ALLIES.clone.fx = hero().spr; opts = opts || {};   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
-  const ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).concat(stats().summons || []).filter((id, i, l) => ALLIES[id] && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
+  const hasC = !!(run && run.comp), ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).concat(stats().summons || []).filter((id, i, l) => ALLIES[id] && !(hasC && ALLIES[id].slot === 1) && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
   const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; });
   if (e.boss && !planted && S.arc === 0 && !window.NO_INTRO) { await bossIntro(e, team); planted = true; }       // Step 3.10d-2: the Boar King's intro cutscene (js/encounters.js); Skip is on screen
+  const cm = run && run.comp; if (cm && cm.hp > 0) team.unshift({ id: 'meadow', def: ALLIES.meadow, slot: 1, hp: cm.hp, max: cm.max, atk: 0, df: p.def, mdf: p.mdef, down: false, comp: true, v: cm.v });
   team.forEach(a => { const lv = (p.summonLv || {})[a.id]; if (lv > 1) { const k = 1 + .2 * (lv - 1); a.hp = a.max = Math.round(a.hp * k); a.atk *= k; } });       // card allies grow with the card's level
   if (!team.length) return fightCore(e, planted, []);
   const vt = team.find(a => a.id === 'valkyrie');
+  syncComp(); team.forEach(a => { if (a.comp) a.here = true; });       // the Companion is already standing next to you
   team.forEach(a => { if (!a.here) Scene.addAlly(a.slot, { fx: a.def.fx, sc: a.def.sc, off: a.def.off, hp: a.hp, max: a.max, arrive: true }); log(`${a.def.name} fights at your side.`, 'good'); });
   let ok = false;
+  inFight = true;
   try { ok = await fightCore(e, planted, team); return ok; }
   finally {
+    inFight = false;
+    { const c = team.find(a => a.comp); if (c && run && run.comp) run.comp.hp = Math.max(0, c.hp); }       // his HP carries over; he never gets back up
     if (ok && vt && opts.out) opts.out.valk = vt.down ? 'knocked' : 'friend';
     if (ok && opts.keep) { /* the ending cutscene lets them go */ }
-    else if (ok) { if (team.some(a => a.down)) { team.forEach(a => a.down && Scene.allyUp(a.slot)); await wait(500); } Scene.removeAllies(); }       // after a win they get up and run off
+    else if (ok) { if (team.some(a => a.down && !a.comp)) { team.forEach(a => a.down && !a.comp && Scene.allyUp(a.slot)); await wait(500); } Scene.removeAllies(); }       // after a win they get up and run off
     else Scene.removeAllies('now');                                                                                                                       // defeat or abort: gone at once
+    syncComp();
   }
 }
-const MIN_OFF = [205, -190];      // where a boss's minions stand: slot 0 behind the boss, slot 1 in front (units from the boss)
+// Enemy side mirrors the ally lanes (4c-5b2): minion slot s stands Scene.laneOff(s) behind the boss (to its right), slot 0 on the upper lane, slot 1 on the lower lane (Scene.laneDy)
 async function fightCore(e, planted, team) {        // planted = the creature is already standing there (an ambusher): it just turns hostile
   if (planted) { Scene.turnHostile(e.maxhp); log(e.intro, 'warn'); }
   else { Scene.showEnemy(e); log(e.intro, e.boss ? 'boss' : ''); await sc(Scene.approach()); }
@@ -449,15 +471,15 @@ async function fightCore(e, planted, team) {        // planted = the creature is
     if (p.drain) { S.hp = Math.max(1, S.hp - p.maxhp * p.drain); showStats(); }                                // Borrowed Power: costs life every round, never kills
     if (p.reaper && !e.boss && e.hp > 0 && e.hp < e.maxhp * .25) { e.hp = 0; Scene.enemyHp(0, e.maxhp); Scene.float("Reaper's Mark!", '#c58bff', 'enemy', true); GSFX('magic'); await wait(400); }
     if (e.hp <= 0) break;
-    for (const a of team) { if (a.down || e.hp <= 0) continue; await wait(200); await allyAttack(mins.find(m => m.hp > 0) || e, a); }       // allies hit once each, after you; minions first
+    for (const a of team) { if (a.down || e.hp <= 0) continue; await wait(200); if (a.comp) await compTurn(e, p, st, a); else await allyAttack(mins.find(m => m.hp > 0) || e, a); }       // allies hit once each, after you; minions first
     if (e.hp <= 0) break;
     // minions (e.abil.minions): one is called each time the boss HP falls under the next threshold (one per round); it stands next to the boss and hits every round
     const mn = e.abil && e.abil.minions, mu = mn ? mn.units.filter(u => !u.ally || team.length) : [];       // units flagged `ally` only come when you fight with an ally
     if (mn && e.minUsed < mu.length && e.hp < e.maxhp * mn.at[e.minUsed]) {
       const un = mu[e.minUsed], slot = e.minUsed++ % 2, mhp = Math.max(1, Math.round(e.base.maxhp * un.hp)), nm = (ENEMIES[un.key] || {}).name || 'minion';
-      const m = { id: 'min' + slot, slot, name: nm, off: MIN_OFF[slot], hp: mhp, maxhp: mhp, atk: e.base.atk * mn.atk, def: 0, mdef: 0, dtype: 'phys', mul: 1 }; mins.push(m);       // minions: no DEF, no combo, ATK = share of the boss's BASE ATK
+      const m = { id: 'min' + slot, slot, name: nm, off: Scene.laneOff(slot), dy: Scene.laneDy(slot), hp: mhp, maxhp: mhp, atk: e.base.atk * mn.atk, def: 0, mdef: 0, dtype: 'phys', mul: 1 }; mins.push(m);       // minions: no DEF, no combo, ATK = share of the boss's BASE ATK
       if (un.shout) Scene.say(un.shout, 'enemy', 2);
-      Scene.addMinion(slot, { fx: un.fx, sc: un.sc, off: m.off, hp: mhp, max: mhp }); Scene.float('Backup!', '#ffb27f', 'enemy', true); log(`${e.name} calls a ${nm}!`, 'warn'); GSFX('magic'); await wait(650);
+      Scene.addMinion(slot, { fx: un.fx, sc: un.sc, off: m.off, dy: m.dy, hp: mhp, max: mhp }); Scene.float('Backup!', '#ffb27f', 'enemy', true); log(`${e.name} calls a ${nm}!`, 'warn'); GSFX('magic'); await wait(650);
     }
     // boss abilities (data on the boss entry, e.abil): Enrage under a HP share, Heavy blow every Nth round (a warning first, then a multiplied first hit)
     const ab = e.abil;
@@ -487,6 +509,7 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
   run.wins = (run.wins || 0) + 1;                               // Veteran counts these
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
+  { const c = team.find(a => a.comp); if (c) { if (c.down) log('Your companion has fallen and cannot get up.', 'warn'); else { if (c.v === 0) { const h = Math.round(p.maxhp * .025); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); } log(`Companion: ${Math.ceil(c.hp)}/${c.max} HP.`, 'muted'); } } }
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
   log(`You defeated ${e.name}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + e.xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   showStats(); await wait(700);
@@ -519,7 +542,8 @@ const slotMax = s => (SLOT_MAX[s] || 0) + (s === 'skill' && owned('openmind') ? 
 const slotFull = s => slotCards(s).length >= slotMax(s);
 const upGain = (u, c) => Math.min((UP_TABLE[u] || {})[c.r] || 0, c.max - owned(c.id));
 const upTargets = u => CARDS_ALL.filter(c => c.slot !== 'mythic' && owned(c.id) > 0 && upGain(u, c) > 0);
-const cardOk = c => !owned(c.id) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
+const ALLY_CARDS = ['stray', 'squire', 'clone'];       // cards that add an ally to summon slot 1: hidden while the Companion holds it (hero + 2 allies at most)
+const cardOk = c => !owned(c.id) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
 const slotBar = () => ['skill', 'unique', 'stat', 'mythic'].map(s => `${TYPE_NAME[s]} ${slotCards(s).length}/${slotMax(s)}`).join(' · ');
 const skipCoins = () => Math.round(6 * (1 + .5 * S.arc));                        // [placeholder] Skip reward
 function wpick(list, w) {                                                         // weighted pick, removes the item from list
@@ -741,6 +765,7 @@ async function npcMeet(force) {                  // force = a role id, for testi
 function newRun() {
   run = S.run = { id: Date.now(), day: 1, node: 0, lv: 1, xp: 0, cards: {}, pity: 0, luck: 0, effects: [], coins: 0, junk: 0, starveOk: false, plan: [], arcDays: rollArcDays(S.arc), flags: {}, cb: [], recent: [] };
   if (S.arc === 0) run.story = { id: 'valkyrie', day: 1 + Math.floor(Math.random() * (run.arcDays - 1)), done: false };       // Step 3.10d: she lies wounded on one random day before the boss day (Arc 1 only; old saves have no story)
+  { const p0 = stats(); if (p0.arc && p0.arc.id === 'meadow') { const mx = Math.round(p0.maxhp * ((ROLES[hero().role] || {}).compHp || 3)); run.comp = { hp: mx, max: mx, v: p0.arc.v }; } }       // Meadow Companion: set when the run starts
   planDay(); $('log').innerHTML = '';
   log('Day 1. You set out down ' + stage(S.arc).name + '.'); if (stage(S.arc).story) log(stage(S.arc).story, 'warn'); log('Tap CONTINUE for the next encounter.', 'muted'); save();
 }
@@ -761,6 +786,7 @@ async function nextStep() {
     const p = stats();
     if (S.hunger > 0) S.hunger = Math.max(0, S.hunger - T.HUNGER_STEP * p.hungerMul);
     else { const l = Math.max(1, Math.round(p.maxhp * T.STARVE_HP)); S.hp = Math.max(1, S.hp - l); log('Starving... -' + l + ' HP.', 'warn'); Scene.float('-' + l, '#ff6b6b', 'hero'); }
+    if (run.comp && run.comp.hp > 0) run.comp.hp = Math.min(run.comp.max, run.comp.hp + run.comp.max * .005);       // Companion: +0.5% max HP per step
     showStats(); Scene.setWalking(true); await wait(700);
     const n = run.plan[run.node];
     if (!await resolve(n)) return await lose();          // `await`, so the finally below does not restart walking while the death message is open
@@ -836,6 +862,7 @@ const REST_EVENTS = [
 function restFor(sec, evSec = T.REST_EVENT_SEC) {   // apply `sec` seconds of resting; returns event texts (and .ev with what to show for each)
   const p = stats();
   S.hunger = Math.min(100, S.hunger + sec / T.REST_HUNGER_SEC);
+  if (run.comp && run.comp.hp > 0) run.comp.hp = Math.min(run.comp.max, run.comp.hp + run.comp.max * .01 * sec / 60);       // Companion: 1% max HP per minute while resting
   heal(p.maxhp * .01 * sec / T.REST_HP_SEC * (1 + .3 * (p.campfire || 0)), p);       // Campfire Tales: resting heals 30% more
   run.restT = (run.restT || 0) + sec; const out = []; out.ev = [];
   while (run.restT >= evSec) { run.restT -= evSec; const e = pick(REST_EVENTS), o = e.f(run); out.push(o.t); out.ev.push({ vis: o.say || (e.vis === true ? '' : e.vis), fl: o.fl, col: o.col }); }

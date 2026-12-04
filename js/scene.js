@@ -271,17 +271,17 @@ const Scene = (() => {
       }
     }
     if (enemy) for (const m of Object.values(minions)) {                                  // minions stand next to the boss
-      const mx = ebx + (m.off + m.x + m.kb) * k, mir = RIGS[m.fx] && RIGS[m.fx].mir; ctx.globalAlpha = m.alpha;
-      ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + (m.off + m.x) * k, feet, 56 * m.sc * k, 11 * k, 0, 0, 7); ctx.fill();
-      drawF(m.fx, m.anim, m.animT, m.loop, mx, feet, m.flip, m.sc, m.flash > 0 ? m.flash / .15 * .6 : 0, null);
-      if (m.alpha > .5 && !m.dying) hpBar(ebx + m.off * k, feet, m.hpNow, m.hpMax, '#ff8a5a', '', false, 110);
+      const my = feet + (m.dy || 0) * k, mx = ebx + (m.off + m.x + m.kb) * k, mir = RIGS[m.fx] && RIGS[m.fx].mir; ctx.globalAlpha = m.alpha;
+      ctx.fillStyle = 'rgba(0,0,0,.14)'; ctx.beginPath(); ctx.ellipse(ebx + (m.off + m.x) * k, my, 56 * m.sc * k, 11 * k, 0, 0, 7); ctx.fill();
+      drawF(m.fx, m.anim, m.animT, m.loop, mx, my, m.flip, m.sc, m.flash > 0 ? m.flash / .15 * .6 : 0, null);
+      if (m.alpha > .5 && !m.dying) hpBar(ebx + m.off * k, my, m.hpNow, m.hpMax, '#ff8a5a', '', false, 110);
       ctx.globalAlpha = 1;
     }
     if (heroHp.show) hpBar(hbx, feet, heroHp.hp, heroHp.max, '#6bd36b');
     for (const p of projs) drawProj(p);
     // floating numbers / texts
     ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-    const at = who => { const a = allyOf(who), mn = minionOf(who); return who === 'hero' ? [hbx, hTop()] : mn ? [ebx + mn.off * k, Rig.top(mn.fx) * mn.sc] : a ? [allyX(a, hbx), Rig.top(a.fx) * a.sc - a.dy] : enemy ? [ebx, eTop(enemy)] : [W * ENEMY_X, 200]; };
+    const at = who => { const a = allyOf(who), mn = minionOf(who); return who === 'hero' ? [hbx, hTop()] : mn ? [ebx + mn.off * k, Rig.top(mn.fx) * mn.sc - (mn.dy || 0)] : a ? [allyX(a, hbx), Rig.top(a.fx) * a.sc - a.dy] : enemy ? [ebx, eTop(enemy)] : [W * ENEMY_X, 200]; };
     for (const f of floats) {
       const [fx, top] = at(f.who), fy = feet - (top + 20) * k - f.t * 80 * k + f.dy * k;
       ctx.globalAlpha = Math.min(1, 2.2 - f.t * 2); ctx.font = `${Math.round((f.big ? 62 : 48) * k)}px KF, sans-serif`;
@@ -443,7 +443,7 @@ const Scene = (() => {
     say(text, who, dur) { who = who || 'enemy'; for (let i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].who === who) bubbles.splice(i, 1); bubbles.push({ text, who, t: 0, dur: dur || 3 }); },
     killEnemy() { if (enemy) { enemy.dying = true; enemy.deadT = 0; } for (const m of Object.values(minions)) if (!m.dying) { m.dying = true; m.deadT = 0; } },
     // ---- minions (Step 3.10c). d = { fx, sc, off, hp, max }: appears next to the boss (fades in)
-    addMinion(slot, d) { minions[slot] = Object.assign(mkF(), { slot, fx: d.fx, sc: d.sc || 1, off: d.off || 235, seed: Math.random() * 6, flash: 0, alpha: 0, dying: false, deadT: 0, minion: true, hpNow: d.hp, hpMax: d.max }); },
+    addMinion(slot, d) { minions[slot] = Object.assign(mkF(), { slot, fx: d.fx, sc: d.sc || 1, off: d.off || 235, dy: d.dy || 0, seed: Math.random() * 6, flash: 0, alpha: 0, dying: false, deadT: 0, minion: true, hpNow: d.hp, hpMax: d.max }); },
     minionHp(slot, hp, max) { const m = minions[slot]; if (m) { m.hpNow = hp; if (max) m.hpMax = max; } },
     killMinion(slot) { const m = minions[slot]; if (m && !m.dying) { m.dying = true; m.deadT = 0; } },
     removeMinions() { minions = {}; },
@@ -459,14 +459,15 @@ const Scene = (() => {
       if (enemy) { camX = enemy.wx - ENEMY_X * VIEW; vel = 0; apprStop = null; if (appr) { const r = appr; appr = null; r(); } } },
     clearEnemy() { enemy = null; gone = []; minions = {}; raiders = []; feather = null; puffs.length = 0; bars = barsT = 0; flashA = 0; apprStop = null; bubbles.length = 0; flush(); hero.act = null; hero.x = hero.y = hero.kb = 0; hero.dead = false; hero.hurtT = hero.dodgeT = 0; },
     // ---- allies (Step 3.10a). d = { fx, sc, off, hp, max, arrive }: arrive = run in from the left (resolves when in place), else just appears
-    addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { bolt: !!d.bolt, fade: null, slot, fx: d.fx, sc: d.sc || 1, off: laneOff(slot), dy: laneDy(slot), seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
+    addAlly(slot, d) { const a = allies[slot] = Object.assign(mkF(), { comp: !!d.comp, bolt: !!d.bolt, fade: null, slot, fx: d.fx, sc: d.sc || 1, off: laneOff(slot), dy: laneDy(slot), seed: Math.random() * 6, flash: 0, lead: 0, down: false, downT: 0, arrive: null, leave: null,
         showHp: true, hpNow: d.hp, hpMax: d.max });
       return mkPromise(res => { if (d.arrive) { a.lead = d.bolt ? -1700 : -700; a.arrive = res; } else res(); }); },
-    laneOff,                                                                                  // how far left of the hero a slot stands (the enemy runs this far past him to reach an ally)
+    laneOff, laneDy,                                                                                  // how far left of the hero a slot stands (the enemy runs this far past him to reach an ally)
     allyHp(slot, hp, max) { const a = allies[slot]; if (a) { a.hpNow = hp; if (max) a.hpMax = max; } },
     allyDown(slot) { const a = allies[slot]; if (a) { a.act = null; a.down = true; a.downT = 0; a.x = 0; } },
     allyUp(slot) { const a = allies[slot]; if (a) { a.down = false; a.hurtT = 0; } },
-    removeAllies(how) { return Promise.all(Object.values(allies).map(a => how === 'now' ? (delete allies[a.slot], 0) : mkPromise(res => { a.leave = res; a.act = null; a.down = false; })));   // 'now' = gone instantly, else they run off to the left
+    removeComp() { for (const a of Object.values(allies)) if (a.comp) delete allies[a.slot]; },        // the Meadow Companion leaves the scene (run over or he fell)
+    removeAllies(how) { return Promise.all(Object.values(allies).filter(a => !a.comp).map(a => how === 'now' ? (delete allies[a.slot], 0) : mkPromise(res => { a.leave = res; a.act = null; a.down = false; })));   // 'now' = gone instantly, else they run off to the left
     },
     heroDie() { hero.act = null; hero.dead = true; hero.deadT = 0; hero.x = hero.y = 0; },
     dodge(who) { if (who === 'hero' && !hero.act) hero.dodgeT = .38; },

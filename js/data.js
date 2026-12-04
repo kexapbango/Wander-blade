@@ -119,7 +119,7 @@ const UP_ABILITY = {
 // shield = may use a shield (gear plan, section 10C); the gear rules themselves still live per hero. Fighter / Mage / Support have no hero yet: placeholder templates, NOT balanced.
 // Arc skills (Step 4c-5): permanent picks, one equipped at a time, each with variants chosen in the Skills tab (locked during an adventure). built:false = data only, effect comes later.
 const ARCSK = {
-  meadow: { n: 'Meadow Companion', arc: 1, built: false, d: 'A companion travels with you for the whole adventure: a decoy with lots of HP and high threat, no revive. Costs 10% more hunger.',
+  meadow: { n: 'Meadow Companion', arc: 1, d: 'A companion travels with you for the whole adventure: a decoy with lots of HP and high threat, no revive. Costs 10% more hunger.',
     vars: [{ n: 'Healer', d: 'He does not attack. He heals himself 2% each round and heals you 2.5% of your max HP after a fight.' }, { n: 'Caster', d: 'He does not attack. Each round he casts one of your card skills at 50% power (a 20% basic hit if you have none).' }] },
   ward:   { n: 'Verdant Ward', arc: 1, d: 'Nature shields and mends you in every fight.',
     vars: [{ n: 'Shield & mend', d: '15% max HP shield at the start of a fight, and heal 2% max HP every round.' }, { n: 'Bastion', d: '25% max HP shield at the start of a fight, no healing.' }, { n: 'Regrowth', d: 'No shield. Heal 4% max HP every round, 6% while under half HP.' }] },
@@ -153,8 +153,8 @@ const KW = [[/Physical DEF|Magical DEF|hybrid DEF|damage blocked|halve a hit|DEF
 const KW_RE = new RegExp('\\b(?:' + KW.map(k => k[0].source).join('|') + ')\\b', 'g'), kwCat = w => (KW.find(k => new RegExp('^(?:' + k[0].source + ')$').test(w)) || [])[1];
 const kw = html => String(html).replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => tag ? tag : txt.replace(KW_RE, w => `<span class="kw ${kwCat(w)}">${w}</span>`));
 const ROLES = {
-  tank:     { n: 'Tank', defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
-  fighter:  { n: 'Fighter', defCap: .45,  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
+  tank:     { n: 'Tank', compHp: 2, defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
+  fighter:  { n: 'Fighter', compHp: 2.5, defCap: .45,  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
   ranger:   { n: 'Ranger', defCap: .25,   shield: false, d: 'Glass cannon: high ATK, low HP and DEF.',                          base: { maxhp: 90, atk: 21, def: 6, mdef: 6, crit: .10 } },
   assassin: { n: 'Assassin', defCap: .25, shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 6.5, mdef: 6.5, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
   mage:     { n: 'Mage', defCap: .25, mdefCap: .30,     shield: false, d: 'Fights with Magic Power: skills, magic penetration, spellvamp.',    base: { maxhp: 80, atk: 0, mp: 20, def: 4, mdef: 9, crit: .05, atype: 'mag' } },
@@ -200,6 +200,7 @@ const ALLIES = {
   stray:  { fx:'goblin',  name:'Stray',        kind:'card', slot:1, hp:.3, atk:.3, def:3, mdef:3, threat:.5, sc:.8, off:300 },     // card allies (Stage C): shares of YOUR stats, summon slot 1 (one at a time)
   squire: { fx:'ranger3', name:'Squire',       kind:'card', slot:1, hp:.5, atk:.5, def:6, mdef:6, threat:.8, sc:1,  off:300 },
   clone:  { fx:'ranger1', name:'Shadow Clone', kind:'card', slot:1, hp:.6, atk:.6, def:5, mdef:5, threat:1,  sc:1,  off:300 },     // fx is set to your hero's rig when the fight starts
+  meadow: { fx:'goblin', name:'Companion', kind:'arc', slot:1, hp:0, atk:0, def:0, mdef:0, threat:3, sc:.95, off:300 },     // Meadow Companion (arc skill): HP = ROLES[role].compHp x your max HP, DEF / MDEF = yours, no ATK of its own; state lives in run.comp
   valkyrie: { fx:'valkyrie1', name:'Valkyrie', kind:'story', slot:0, of:'enemy', hp:.5, atk:.75, def:.5, mdef:.5, threat:.6, sc:1, off:160 },     // of:'enemy': hp / atk / def / mdef are shares of the enemy's BASE stats (e.base, taken at the fight start: Enrage etc. never raise them), not of the hero
 };
 // Creatures you can meet on the road or at camp without fighting. Their LOOK says nothing about what they want (that is the point).
