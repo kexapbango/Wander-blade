@@ -145,10 +145,10 @@ body.rest #restNote { display:block; }
 .ccol .none { font-size:.65em; opacity:.45; padding:.4em 0; }
 #cardsMyth { margin-top:.3em; } #cardsMyth .ccard { width:60%; margin:0 auto .35em; }
 #cardsInfo { min-height:3.6em; font-size:.75em; margin:.5em 0; line-height:1.4; }
-#bagGrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:.5em; margin:.4em 0 .6em; }
-#bagGrid .slot { aspect-ratio:137/148; width:auto; height:auto; padding:0; border:0; border-radius:0; background:url(assets/ui/slot.png?v=39) center/100% 100% no-repeat; position:relative; }      /* the backpack's slots only: the hero's equip slots (.slot .l / .r above) stay absolutely placed */
-#bagGrid .slot.sel { background-image:url(assets/ui/slot_sel.png?v=39); } #bagGrid .slot img { width:62%; margin-top:8%; }
-#bagGrid .slot b { position:absolute; right:.35em; bottom:.25em; color:#fff; font-size:.85em; text-shadow:0 .08em 0 #000; }
+#bagGrid, #lootGrid { display:grid; grid-template-columns:repeat(4, 1fr); gap:.5em; margin:.4em 0 .6em; }
+#bagGrid .slot, #lootGrid .slot { aspect-ratio:137/148; width:auto; height:auto; padding:0; border:0; border-radius:0; background:url(assets/ui/slot.png?v=39) center/100% 100% no-repeat; position:relative; }      /* the backpack's slots only: the hero's equip slots (.slot .l / .r above) stay absolutely placed */
+#bagGrid .slot.sel, #lootGrid .slot.sel { background-image:url(assets/ui/slot_sel.png?v=39); } #bagGrid .slot img, #lootGrid .slot img { width:62%; margin-top:8%; }
+#bagGrid .slot b, #lootGrid .slot b { position:absolute; right:.35em; bottom:.25em; color:#fff; font-size:.85em; text-shadow:0 .08em 0 #000; }
 #bagInfo { min-height:2.8em; }
 /* card picker */
 #cardOv { z-index:40; background:#000b; } #msgOv { z-index:45; } #confirmOv { z-index:46; }
@@ -213,7 +213,7 @@ body.cut #p-adv { top:0; }
     <p id="restNote">Resting... events still find you, just slower.</p>
     <button class="cbtn yellow" id="start">START</button>
     <button id="menuBtn" aria-label="Menu"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="2.6" rx="1.2"/><rect x="3" y="8.7" width="14" height="2.6" rx="1.2"/><rect x="3" y="13.4" width="14" height="2.6" rx="1.2"/></svg></button>
-    <div id="menuDd"><button id="mBag">Bag <b id="bagN">0</b></button><button id="mGlo">Glossary</button><button id="mSet">Settings</button><button id="mStat">Stats</button></div>
+    <div id="menuDd"><button id="mBag">Fruit bag <b id="bagN">0</b></button><button id="mLoot">Loot bag <b id="lootN">0</b></button><button id="mGlo">Glossary</button><button id="mSet">Settings</button><button id="mStat">Stats</button><button id="mChal" style="display:none">Boss Challenge</button></div>
     <button id="cardsBtn" aria-label="Your cards"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="15" rx="2" transform="rotate(-12 8 13)"/><rect x="9" y="3" width="11" height="15" rx="2" class="f"/></svg><b id="cardsN">0</b></button>
     <div id="panel">
       <div id="statbar">
@@ -240,8 +240,10 @@ body.cut #p-adv { top:0; }
     <div class="ov" id="pauseOv"><div class="box"><h3>Paused</h3><p>Your hero is waiting.</p><div class="row"><button class="cbtn green" id="resume">Resume</button><button class="cbtn grey gloBtn">Glossary</button></div>      <button class="cbtn red" id="abandon">Abandon run</button></div></div>
     <div class="ov" id="setOv"><div class="box"><h3>Settings</h3><label class="swapw"><input type="checkbox" id="swapWarn" checked> Warn before replacing an Epic+ card</label><div class="row" style="margin-top:.8em"><button class="cbtn grey" id="setClose">Close</button></div></div></div>
     <div class="ov" id="statOv"><div class="box cards"><h3 id="stTitle">Stats</h3><p id="stSub" style="margin:0 0 .5em"></p><div id="stTabs"></div><div id="stBody" class="statsheet"></div><div id="stAbil"></div><div class="row"><button class="cbtn grey" id="stClose">Close</button></div></div></div>
-    <div class="ov" id="bagOv"><div class="box bag"><h3>Backpack</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
+    <div class="ov" id="bagOv"><div class="box bag"><h3>Fruit bag</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
+    <div class="ov" id="lootOv"><div class="box bag"><h3>Loot bag</h3><div id="lootGrid"></div><p id="lootInfo"></p><div class="row"><button class="cbtn yellow" id="lootSell">Sell</button><button class="cbtn green" id="lootScrap">Scrap</button><button class="cbtn red" id="lootDrop">Discard</button></div><div class="row"><button class="cbtn grey" id="lootAll">One at a time</button><button class="cbtn grey" id="lootClose">Close</button></div></div></div>
     <div class="ov" id="cardsOv"><div class="box cards"><h3>Your cards</h3><p id="cardsNote"></p><div id="cardsCols"></div><div id="cardsMyth"></div><p id="cardsInfo">Tap a card to read it.</p><div class="row"><button class="cbtn grey" id="cardsClose">Close</button></div></div></div>
+    <div class="ov" id="chalOv"><div class="box"><h3>Boss Challenge</h3><p id="chalTx"></p><div id="chalArcs" style="display:grid;gap:.4em;margin-bottom:.8em"></div><div class="row" id="chalDiff" style="margin-bottom:.8em"></div><div class="row"><button class="cbtn grey" id="chalNo">Close</button><button class="cbtn red" id="chalGo">Fight</button></div></div></div>
     <div class="ov" id="confirmOv"><div class="box"><h3 id="cTitle">Abandon run?</h3><p id="cMsg"></p><div class="row"><button class="cbtn grey" id="cNo">Cancel</button><button class="cbtn red" id="cYes">Yes</button></div></div></div>
   </div>
 
@@ -261,15 +263,15 @@ body.cut #p-adv { top:0; }
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '4d10';  /* bump on every release: cache-busts scripts and assets */</script>
-<script src="js/data.js?v=4d10"></script>
-<script src="js/cards.js?v=4d10"></script>
-<script src="js/rig.js?v=4d10"></script>
-<script src="js/rigs_heroes.js?v=4d10"></script>
-<script src="js/rigs_creatures.js?v=4d10"></script>
-<script src="js/scene.js?v=4d10"></script>
-<script src="js/app.js?v=4d10"></script>
-<script src="js/adventure.js?v=4d10"></script>
-<script src="js/encounters.js?v=4d10"></script>
+<script>const VER = '5a';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=5a"></script>
+<script src="js/cards.js?v=5a"></script>
+<script src="js/rig.js?v=5a"></script>
+<script src="js/rigs_heroes.js?v=5a"></script>
+<script src="js/rigs_creatures.js?v=5a"></script>
+<script src="js/scene.js?v=5a"></script>
+<script src="js/app.js?v=5a"></script>
+<script src="js/adventure.js?v=5a"></script>
+<script src="js/encounters.js?v=5a"></script>
 </body>
 </html>

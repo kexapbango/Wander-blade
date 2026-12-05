@@ -1,6 +1,6 @@
 # Wanderblade — README FIRST (read this whole file before touching anything)
 
-**Current build: Step 4d-10** (`VER = '4d10'`).  **Next, in order: 4c-6 Boss Challenge, Arc 2, speed system last (ordered list: docs/ROADMAP.md). Gear (Step 5) and the balance sim rebuild come much later: the user decides when.** Wait for the user's **GO** before starting any step; "don't start yet" means discuss only. The user does NOT want balance sims or tests run for now: build, syntax-check, quick functional check, tune after they play.
+**Current build: Step 5a** (`VER = '5a'`, loot bag; Speed system and Boss Challenge came in 4c).  **Next: the Step 5 order in docs/ROADMAP.md (5b loot in the adventure, 5c gear, 5d gear in the adventure, 5e weapon looks). Arc 2 is an idea, not planned. The balance sim rebuild comes much later: the user decides when.** Wait for the user's **GO** before starting any step; "don't start yet" means discuss only. The user does NOT want balance sims or tests run for now: build, syntax-check, quick functional check, tune after they play.
 
 ## The files
 - `README_FIRST.md` (this): how to work with the user, the rules, the checklist.
