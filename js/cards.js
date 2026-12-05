@@ -19,7 +19,7 @@ const CARD_POOL = [
   // epic: conditions
   { id:'triple',  n:'Third Strike',   r:'epic', kind:'trigger', max:2, d:'Every 3rd attack deals +100% damage', f:p => p.triple += 1 },
   { id:'iron',    n:'Iron Skin',      r:'epic', kind:'trigger', max:2, d:'First hit you take each fight: -50%, and all damage you take -15%', f:p => { p.ironSkin += .5; stackDR(p, .15); } },
-  { id:'thorns',  n:'Thorns',         r:'epic', kind:'trigger', max:2, d:'Reflect 60% of damage taken',    f:p => p.thorns += .6 },
+  { id:'thorns',  n:'Thorns',         r:'epic', kind:'trigger', max:2, d:'Reflect 40% of damage taken', at:['Reflect 40% of damage taken', 'Reflect 80% of damage taken'],    f:p => p.thorns += .4 },
   { id:'scout',   n:'Scout',          r:'epic', kind:'adventure', max:1, d:'Reveal what ? encounters are', f:p => p.scout = true },
   // legendary: build makers
   { id:'berserk', n:'Berserk',        r:'legendary', kind:'trigger', max:2, d:'+80% ATK while below 50% HP', f:p => p.berserk += .8 },
@@ -33,6 +33,8 @@ const CARD_POOL = [
   { id:'vamp',    n:'Vampire',        r:'mythic', kind:'mythic', max:1, d:'Heal 8% of damage dealt, but -20% max HP', f:p => { p.steal += .08; p.maxhp *= .8; } },
 ];
 // Damage Reduction (dr) and Resilience (resil) stack MULTIPLICATIVELY (diminishing returns): every source calls stackDR / stackRes; stats() caps each at 80%.
+// Evasion and Penetration also stack diminishing (C2c): upgrades first, then every card multiplies in.
+const stackDodge = (p, x) => { p.dodge = 1 - (1 - (p.dodge || 0)) * (1 - x); }, stackPen = (p, k, x) => { p[k] = 1 - (1 - (p[k] || 0)) * (1 - x); };
 const stackDR = (p, x) => { p.dr = 1 - (1 - (p.dr || 0)) * (1 - x); }, stackRes = (p, x) => { p.resil = 1 - (1 - (p.resil || 0)) * (1 - x); };
 const HERO_BASE = { spd:100, threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:2.0, chpen:0, combo:0, comboMax:1, ppen:0, mpen:0, acc:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
   ironSkin:0, berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.5, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false,
@@ -184,7 +186,7 @@ const CARD_FX = {
 // ---- Step 4d-9: PLAIN STAT FAMILIES (common / rare cards, 3 levels each; one card per family, so owning the common one hides the rare one) ----
 // Each card reads its level from `fl(p, lv)` (called once per card, not once per level). Values are the share at level 1 / 2 / 3.
 // DEF cards add 'damage blocked': total = 1 - (1 - upgrades) x (1 - cards). stats() replays cards twice (p._m = true on the Magical DEF pass).
-const blk = (p, x) => { const B = p.def / (p.def + 60), B2 = Math.min(.95, 1 - (1 - B) * (1 - x)); p.def = 60 * B2 / (1 - B2); };
+const blk = (p, x) => { const B = p.def / (p.def + 60), B2 = 1 - (1 - B) * (1 - x); p.def = 60 * B2 / (1 - B2); };
 const STAT_FAMS = [
   { f:'hp',    n:'Vitality',     c:[5,10,15],  r:[10,20,30], t:v => `+${v}% max HP`,                     ap:(p, v) => p.maxhp *= 1 + v / 100 },
   { f:'atk',   n:'Might',        c:[5,10,15],  r:[10,20,30], t:v => `+${v}% to your highest attack`,     ap:(p, v) => { if (p.mp > p.atk) p.mp *= 1 + v / 100; else p.atk *= 1 + v / 100; } },
@@ -193,12 +195,12 @@ const STAT_FAMS = [
   { f:'defh',  n:'Toughness',    c:[2,5,7],    r:[4,9,13],   t:v => `+${v}% hybrid damage blocked`,      ap:(p, v) => blk(p, v / 100) },
   { f:'crit',  n:'Precision',    c:[3,7,10],   r:[6,13,20],  t:v => `+${v}% crit chance`,                ap:(p, v) => p.crit += v / 100 },
   { f:'cdmg',  n:'Brutality',    c:[10,20,30], r:[20,40,60], t:v => `+${v}% crit damage`,                ap:(p, v) => p.critDmg += v / 100 },
-  { f:'dodge', n:'Nimble',       c:[3,7,10],   r:[6,13,20],  t:v => `+${v}% evasion`,                    ap:(p, v) => p.dodge += v / 100 },
+  { f:'dodge', n:'Nimble',       c:[3,7,10],   r:[6,13,20],  t:v => `+${v}% evasion`,                    ap:(p, v) => stackDodge(p, v / 100) },
   { f:'acc',   n:'Focus',        c:[3,7,10],   r:[6,13,20],  t:v => `+${v}% accuracy`,                   ap:(p, v) => p.acc += v / 100 },
   { f:'resil', n:'Steadfast',    c:[3,7,10],   r:[6,13,20],  t:v => `+${v}% resilience`,                 ap:(p, v) => stackRes(p, v / 100) },
   { f:'combo', n:'Flurry',       c:[3,7,10],   r:[6,13,20],  t:v => `+${v}% combo chance`,               ap:(p, v) => p.combo += v / 100 },
-  { f:'ppen',  n:'Piercing',     c:[5,10,15],  r:[10,20,30], t:v => `+${v}% physical penetration`,       ap:(p, v) => p.ppen += v / 100 },
-  { f:'mpen',  n:'Spellpiercing',c:[5,10,15],  r:[10,20,30], t:v => `+${v}% magical penetration`,        ap:(p, v) => p.mpen += v / 100 },
+  { f:'ppen',  n:'Piercing',     c:[5,10,15],  r:[10,20,30], t:v => `+${v}% physical penetration`,       ap:(p, v) => stackPen(p, 'ppen', v / 100) },
+  { f:'mpen',  n:'Spellpiercing',c:[5,10,15],  r:[10,20,30], t:v => `+${v}% magical penetration`,        ap:(p, v) => stackPen(p, 'mpen', v / 100) },
   { f:'block', n:'Shieldwall',   c:[5,10,15],  r:[10,20,30], t:v => `+${v}% block chance`,               ap:(p, v) => p.block += v / 100 },
   { f:'dr',    n:'Stoneskin',    c:[10],       r:[20],       t:v => `${v}% less damage taken`,           ap:(p, v) => stackDR(p, v / 100) },
   { f:'steal', n:'Lifesteal',    r:[1,2,3],                  t:v => `Heal ${v}% of basic attack damage`, ap:(p, v) => p.steal += v / 100 },

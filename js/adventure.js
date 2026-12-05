@@ -45,6 +45,7 @@ S = S || { coins: 0, junk: 0, arc: 0, run: null, t: Date.now() };
 if (S.hunger == null) S.hunger = S.run && S.run.hunger != null ? S.run.hunger : 100;
 if (S.hp == null) S.hp = S.run && S.run.hp != null ? S.run.hp : null;   // null = full (set in showStats)
 S.bag = S.bag || [];
+S.book = S.book || {};      // Card Book: ids of cards used in an adventure
 S.loot = S.loot || [];      // loot bag: [{id,n}], see LOOT in data.js
 if (S.eqUp == null) S.eqUp = true;          // Equip tab: true = the My Equipment panel is pulled up (stats hidden)
 S.up = S.up || {};
@@ -78,11 +79,9 @@ const STAT_GROUPS = [['Core', ['maxhp', 'atk', 'mp', 'def', 'mdef']], ['Offense'
 function statSheet(b, h, adv) {      // adv = the adventure view: card-only stats (Thorns, lifesteal, spellvamp, accuracy, resilience) show only when above 0
                        // the stats EVERY hero has (even when empty) + the hero's own special stats (only the ones in his `sp` list, e.g. 2nd Wind only on the Warden)
   const pc = x => Math.round(x * 1000) / 10 + '%', fm = { n: x => Math.round(x), r: x => Math.round(x * 10) / 10, p: pc, d: x => Math.round(100 * x / (x + kNow())) + '% (' + Math.round(x) + ')' };      // d = DEF: damage blocked first, DEF points in brackets
-  const by = {}; for (const s of STATS) { if (s.k === 'spd' && !T.SPEED_ON) continue; const own = s.basic || (h && (h.sp || []).some(k => k === s.spk)), card = s.cardOnly && adv; if (card ? b[s.k] > 0 : own) by[s.k] = s; }      // every basic stat (even at 0) + the hero's own special stats
+  const by = {}; for (const s of STATS) { if (s.k === 'spd' && !T.SPEED_ON) continue; const own = s.basic || (h && (h.sp || []).some(k => k === s.spk)), card = s.cardOnly && !s.basic; if (card ? b[s.k] > 0 : own) by[s.k] = s; }      // every basic stat (even at 0) + the hero's own special stats
   return STAT_GROUPS.map(([g, keys]) => { const l = keys.filter(k => by[k]); return l.length ? `<i class="sg">${g}</i>` + l.map(k => { const v = fm[by[k].f](b[k] || 0); return `<span data-k="${k}" data-v="${v}"${by[k].t ? ` data-t="${by[k].t(b)}"` : ''} class="${v === 0 || v === '0%' ? 'z' : ''}">${by[k].n}<b>${v}</b></span>`; }).join('') : ''; }).join('');
 }
-// Iron Resolve: ATK bonus = 1% per DEF point (Physical + Magical, incl. this fight's stacks of hybrid DEF), never more than 50%
-const resolveAtk = (p, st) => p.resolve ? Math.min(p.resolve.cap, p.resolve.per * (p.def + p.mdef) * (1 + st.resolve * p.resolve.def)) : 0;
 // tap a stat on any stat sheet: a speech bubble (pointing at the stat) with what it is; tap it again or elsewhere to close
 document.addEventListener('click', e => {
   const old = document.querySelector('.stip'), sp = e.target.closest && e.target.closest('.statsheet span[data-k]'), same = old && sp && old.dataset.k === sp.dataset.k && old.parentElement === sp.parentElement;
@@ -93,7 +92,7 @@ document.addEventListener('click', e => {
   tip.style.left = left + 'px'; tip.style.top = (above ? sp.offsetTop - tip.offsetHeight - 9 : sp.offsetTop + sp.offsetHeight + 9) + 'px'; tip.style.setProperty('--ax', (cx - left) + 'px'); if (above) tip.classList.add('up');
 });
 let resetting = false;
-function save() { if (resetting) return; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+function save() { if (resetting) return; if (S.run && S.run.cards && !S.run.chal) for (const id in S.run.cards) S.book[id] = 1; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
 if (S.chalBak) { const b = S.chalBak; S.hp = b.hp; S.hunger = b.hunger; S.coins = b.coins; S.junk = b.junk; S.bag = b.bag; S.loot = b.loot || S.loot; S.chalBak = null; if (S.run && S.run.chal) S.run = null; }      // the app closed during a Boss Challenge: put everything back
 let run = S.run, mode = 'idle', paused = false, busy = false;
@@ -110,7 +109,7 @@ function stats() {
     }
     p.mdef = q.def;
   }
-  p.maxhp = Math.round(p.maxhp); p.dodge = Math.min(.55, p.dodge); p.dr = Math.min(.8, p.dr); p.steal = Math.min(.2, p.steal); p.vamp = Math.min(.2, p.vamp); p.resil = Math.min(.8, p.resil); if (run && run.comp && run.comp.hp > 0) p.hungerMul *= 1.1;      // Meadow Companion: +10% hunger while he is alive
+  p.maxhp = Math.round(p.maxhp); p.steal = Math.min(.2, p.steal); p.vamp = Math.min(.2, p.vamp); if (run && run.comp && run.comp.hp > 0) p.hungerMul *= 1.1;      // Meadow Companion: +10% hunger while he is alive
   p.arc = S.asks.eq && S.asks.own.includes(S.asks.eq) && ARCSK[S.asks.eq].built !== false ? { id: S.asks.eq, v: Math.min(S.asks.v[S.asks.eq] || 0, ARCSK[S.asks.eq].vars.length - 1) } : null; return p;      // dodge is capped at 55%
 }
 const heal = (amt, p = stats()) => { S.hp = Math.min(p.maxhp, S.hp + amt); };
@@ -245,14 +244,12 @@ async function heroAttack(e, p, st, free) {        // free = {mul}: a counter sh
   if (DBG.win) { DBG.win = false; e.hp = 0; (e.mins || []).forEach(m => { if (m.group) m.hp = 0; }); Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
   let atk = (p.atype === 'mag' ? p.mp : p.atype === 'hyb' ? p.atk + p.mp : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = penOf(p, p.atype), miss = false, copy = 0;      // Archmage: x0.5
   if (p.sbash) atk += (.1 + .1 * p.sbash) * (p.def + p.mdef);       // Shield Bash: 20/30/40% of EACH defense (Physical and Magical) is added to ATK (total 40/60/80% of the two)
-  if (p.resolve && p.resolve.bonus) atk += p.resolve.bonus * (p.def + p.mdef) * (1 + st.resolve * p.resolve.def);      // Iron Resolve rank 5: +10% of DEF and MDEF as damage
-  atk *= 1 + resolveAtk(p, st);      // Iron Resolve (Blade Warden): DEF becomes ATK, capped at +50%
   if (free) atk *= free.mul;
   else {
     st.attacks++;
     if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
     if (p.opening && st.attacks === 1) atk *= 1 + p.opening;           // Opening Shot (Forest Archer special)
-    if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; pen = Math.min(.95, pen + p.chpen); atk *= 1 + p.eagle.mul; Scene.float('Eagle Eye!', '#ffd23f', 'hero'); }   // charged arrow, always crits
+    if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; pen += p.chpen; atk *= 1 + p.eagle.mul; Scene.float('Eagle Eye!', '#ffd23f', 'hero'); }   // charged arrow, always crits
     if (p.fresh && st.t < 2) atk *= 1 + p.fresh;                       // Fresh Legs: the first 2 rounds
     if (p.counterStance && st.counter) { atk *= 1 + p.counterStance; pen = 1 - (1 - pen) * .5; st.counter = false; }   // Counter Stance: after a hit you took: +30%, ignores half the DEF
     if (p.momentum) atk *= 1 + p.momentum * Math.min(10, st.attacks - 1);                                            // Momentum
@@ -287,7 +284,7 @@ const SKS = p => Object.keys(p.sk || {}).map(id => [id, SK_ALL[id]]).filter(([, 
 const cdEff = (d, p) => Math.max(1, Math.round((d.trig.cd + (p.echo ? 1 : 0)) * (p.cdMul || 1)));         // Echo +1, Overclock x0.5
 async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (no crit) on the first living minion or the boss (or all of them), then burn/poison, slow, stun, heal, shield
   if (st.supp > 0 && !opt.who) return false;          // Suppressed: no skills (the Companion is not suppressed)
-  const d = SK_ALL[id], lv = p.sk[id], col = SK_COL[id] || '#c58bff', ign = Math.min(.95, (d.ign || 0) + (p.arcPen || 0) + penOf(p, d.type || 'mag'));
+  const d = SK_ALL[id], lv = p.sk[id], col = SK_COL[id] || '#c58bff', ign = 1 - (1 - (d.ign || 0)) * (1 - (p.arcPen || 0)) * (1 - penOf(p, d.type || 'mag'));
   let m = 1 + (d.up == null ? .2 : d.up) * (lv - 1); if (SK_FIRE.has(id) && p.fireUp) m *= 1 + p.fireUp; if (p.skillMul) m *= p.skillMul; if (opt.pow) m *= opt.pow;       // opt.who / opt.pow: cast by the Companion, at part power
   const wh = opt.who || 'hero';
   if (p.castCost && !opt.who) { S.hp = Math.max(1, S.hp - S.hp * p.castCost); showStats(); }                            // Overclock: each cast costs HP
@@ -418,7 +415,7 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
   if (S.hp > 0 && p.swChance && Math.random() < p.swChance) {                            // Second Wind: heal 40% of the raw hit (before DEF/block)
     const h = Math.round(raw * p.swHeal); heal(h, p); await wait(150); Scene.float('+' + h, '#7be07b', 'hero');
   }
-  if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp, e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); }
+  if (p.thorns && e.hp > 0) { const r = Math.max(1, Math.round(dmg * p.thorns)); e.hp -= r; Scene.enemyHp(e.hp, e.maxhp); Scene.float(r, '#d9a8ff', 'enemy'); if (p.resolve && p.resolve.heal) { const h = Math.max(1, Math.round(r * p.resolve.heal)); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); } }      // Iron Resolve rank 5: heals half of the Thorns damage
   showStats();
   if (blocked && S.hp > 0) await avoidTrig(e, p, st);
   await lowTrig(e, p, st);
@@ -603,7 +600,7 @@ const slotFull = s => slotCards(s).length >= slotMax(s);
 const upGain = (u, c) => Math.min((UP_TABLE[u] || {})[c.r] || 0, c.max - owned(c.id));
 const upTargets = u => CARDS_ALL.filter(c => c.slot !== 'mythic' && !c.cons && owned(c.id) > 0 && upGain(u, c) > 0);
 const ALLY_CARDS = ['stray', 'squire', 'clone'];       // cards that add an ally to summon slot 1: hidden while the Companion holds it (hero + 2 allies at most)
-const cardOk = c => !owned(c.id) && !(run.spent || {})[c.id] && !(c.id === 'slotscroll' && !scrollFree().length) && !(c.fam && CARDS_ALL.some(o => o.fam === c.fam && owned(o.id))) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
+const cardOk = c => !owned(c.id) && !(run.spent || {})[c.id] && !(c.id === 'slotscroll' && !scrollFree().length) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
 const slotBar = () => ['skill', 'unique', 'stat', 'mythic'].map(s => `${TYPE_NAME[s]} ${slotCards(s).length}/${slotMax(s)}`).join(' · ');
 const skipCoins = () => Math.round(6 * (1 + .5 * S.arc));                        // [placeholder] Skip reward
 function wpick(list, w) {                                                         // weighted pick, removes the item from list
@@ -619,10 +616,11 @@ function buildOffer(mythicOnly) {
   const lp = run.lpity || 0;                                                      // Legendary pity: offers in a row without a Legendary
   const rw = r => RARITY[r].w * (RANK[r] >= 1 ? (1 + .25 * pity) * luck : 1) * (r === 'legendary' ? 1 + LEG_PITY * lp : 1);     // [placeholder] Rare+ pity +25% per miss; Legendary pity +60% per miss
   const wt = c => allFull ? 1 : slotFull(c.slot) ? .5 : 1.6;                       // types with free slots show more, full ones less (all full = equal)
-  const pickCard = forceLeg => {                                                   // rarity first (so the number of cards in a rarity does not change its odds), then a card of that rarity
-    let rs = ['common', 'rare', 'epic', 'legendary'].filter(r => pool.some(c => c.r === r)); if (!rs.length) return null;
+  const pickCard = (forceLeg, notType) => {                                        // rarity first (so the number of cards in a rarity does not change its odds), then a card of that rarity; notType = skip that card type
+    const P = notType ? pool.filter(c => c.slot !== notType) : pool;
+    let rs = ['common', 'rare', 'epic', 'legendary'].filter(r => P.some(c => c.r === r)); if (!rs.length) return null;
     if (forceLeg && rs.includes('legendary')) rs = ['legendary'];
-    const r = wpick(rs.map(x => ({ r: x })), o => rw(o.r)).r, own = pool.filter(c => c.r === r);
+    const r = wpick(rs.map(x => ({ r: x })), o => rw(o.r)).r, own = P.filter(c => c.r === r);
     return pool.splice(pool.indexOf(wpick(own, wt)), 1)[0];
   };
   let up = null;
@@ -634,6 +632,7 @@ function buildOffer(mythicOnly) {
   const out = [], forceLeg = lp >= LEG_GUARANTEE && !(up && up.r === 'legendary');            // soft guarantee after LEG_GUARANTEE offers without a Legendary
   const nOff = 3 + (owned('wideoffer') ? 1 : 0);                                  // Wide Offer: 4 cards
   while (out.length < (up ? nOff - 1 : nOff) && pool.length) { const c = pickCard(forceLeg && !out.length); if (!c) break; out.push(c); }
+  if (!up && out.length >= 2 && out.every(c => c.slot === out[0].slot)) { const o = pickCard(false, out[0].slot); if (o) out[out.length - 1] = o; }      // an offer never holds only one card type
   if (up) out.splice(Math.floor(Math.random() * (out.length + 1)), 0, up);
   run.pity = out.some(c => RANK[c.r] >= 1) ? 0 : pity + 1;
   run.lpity = out.some(c => c.r === 'legendary') ? 0 : lp + 1;
@@ -647,10 +646,17 @@ const CICON = {
   mythic: '<svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.9 4.3 1.5 6.3L10 15l-5.6 3.2 1.5-6.3L1 7.6 7.4 7z"/></svg>',
 };
 const ROMAN = ['', 'I', 'II', 'III', 'IV'];
-const cardBtn = (c, i, tag) => {
+// Card text with the level highlight (C2): numbers that change between levels are highlighted like an upgrading stat; c.at = one text per level. from > 0 shows "old → new" for those numbers.
+const NUM_RE = /\d+(?:\.\d+)?%?/g;
+function cardTxt(c, lv, from) {
+  const L = c.at || [c.d], tk = s => String(s).match(NUM_RE) || [], cur = L[Math.min(Math.max(lv, 1), L.length) - 1], old = from && from !== lv ? tk(L[Math.min(Math.max(from, 1), L.length) - 1]) : null;
+  const mine = tk(cur), diff = mine.map((x, k) => L.some(o => tk(o)[k] !== x)); let k = 0;
+  return kw(String(cur).replace(NUM_RE, m => { const d = diff[k], o = old && old[k]; k++; return d ? uv(o && o !== m ? o + ' → ' + m : m) : m; }));
+}
+const cardBtn = (c, i, tag, to, from) => {
   const R = RARITY[c.r], t = c.slot === 'mythic' ? 'mythic' : c.type;
   return `<button class="card" data-i="${i}" style="--rc:${R.color}"><span class="cic"><span class="rt">${R.name}</span>${CICON[t]}</span>
-    <span class="ctx"><b>${c.n}${tag ? ` <i>${tag}</i>` : ''}</b><span>${c.d}</span><em class="ty">${TYPE_NAME[t]}${c.live === false ? ' · effect not built yet' : ''}</em></span></button>`;
+    <span class="ctx"><b>${c.n}${tag ? ` <i>${tag}</i>` : ''}</b><span>${c.type === 'upgrade' ? c.d : cardTxt(c, to || 1, from)}</span><em class="ty">${TYPE_NAME[t]}${c.live === false ? ' · effect not built yet' : ''}</em></span></button>`;
 };
 function chooseCard(opts = {}) {                 // level-up offer (3 cards, maybe one is an Upgrade). opts.mythic = the altar's three Mythic gifts
   const mythic = !!opts.mythic, offer = opts.legUp ? [{ id: 'up_legendary', n: 'Upgrade', r: 'legendary', type: 'upgrade' }] : buildOffer(mythic);       // opts.legUp = a Boss Challenge pick: Legendary Upgrade only if (!offer.length) return Promise.resolve();
@@ -673,15 +679,15 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
       $('cardSkip').onclick = () => { gain(skipCoins(), 0); GSFX('coin'); log(`You skip the pick. +${skipCoins()} coins.`, 'muted'); done(); };
       listen(i => { const c = offer[i]; c.type === 'upgrade' ? showTargets(c) : c.instant ? useScroll() : slotFull(c.slot) ? showSwap(c) : learn(c); });
     };
-    const sub = (txt, list, tags, fn) => {          // second screen (choose an upgrade target / a card to replace) with a Back button
+    const sub = (txt, list, tags, fn, ups) => {          // second screen (choose an upgrade target / a card to replace) with a Back button
       $('cardSub').textContent = txt; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
-      $('cardList').innerHTML = list.map((c, i) => cardBtn(c, i, tags[i])).join(''); listen(i => fn(list[i]));
+      $('cardList').innerHTML = list.map((c, i) => cardBtn(c, i, tags[i], ups ? owned(c.id) + upGain(ups, c) : owned(c.id) || 1, ups ? owned(c.id) : 0)).join(''); listen(i => fn(list[i]));
     };
     const showTargets = u => {
       const t = upTargets(u.r);
       sub(`Upgrade (${RARITY[u.r].name}): pick a card`, t, t.map(c => `${ROMAN[owned(c.id)]} → ${ROMAN[owned(c.id) + upGain(u.r, c)]}`), c => {
         run.cards[c.id] = owned(c.id) + upGain(u.r, c); GSFX('select'); log(`${c.n} upgraded to ${ROMAN[run.cards[c.id]]}.`, 'good'); done();
-      });
+      }, u.r);
     };
     const showSwap = n => {
       const old = slotCards(n.slot);
@@ -695,7 +701,7 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
 }
 // ---- the Cards window (button under the backpack): Stat | Unique | Skill columns, Mythic underneath. Cards past a type's slot count (debug) get a dashed border and the header turns red.
 const bySlotRank = (a, b) => RANK[b.r] - RANK[a.r] || a.n.localeCompare(b.n);
-const cardTip = c => `<b>${c.n}</b> · ${RARITY[c.r].name} ${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${c.at && owned(c.id) ? c.at[owned(c.id) - 1] : c.d}`;
+const cardTip = c => `<b>${c.n}</b> · ${RARITY[c.r].name} ${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${cardTxt(c, owned(c.id) || 1)}${c.at && owned(c.id) && owned(c.id) < c.max ? `<br>Next level: ${cardTxt(c, owned(c.id) + 1)}` : ''}`;
 function updateCardsBtn() { $('cardsN').textContent = run ? CARDS_ALL.filter(c => owned(c.id)).length : 0; }
 function renderCards() {
   const cols = $('cardsCols'), my = $('cardsMyth'); $('cardsInfo').textContent = 'Tap a card to read it.';
@@ -713,6 +719,21 @@ function renderCards() {
 }
 $('cardsBtn').onclick = () => { renderCards(); $('cardsOv').classList.add('on'); SFX('open_001'); };      // a window like the backpack: the run is not paused
 $('cardsClose').onclick = () => { $('cardsOv').classList.remove('on'); SFX('close_001'); };
+
+// ---- Card Book (C2): every card; an entry unlocks once you used the card in an adventure (S.book)
+function renderBook() {
+  const ord = { stat: 0, unique: 1, skill: 2, mythic: 3 }, tl = t => ({ stat: 'Stat', unique: 'Unique', skill: 'Skill', mythic: 'Mythic' })[t];
+  const all = CARDS_ALL.slice().sort((x, y) => ord[x.slot] - ord[y.slot] || RANK[x.r] - RANK[y.r] || x.n.localeCompare(y.n)); let last = '', h = '';
+  for (const c of all) { if (c.slot !== last) { last = c.slot; h += `<h4>${tl(c.slot)}</h4>`; } const on = S.book[c.id]; h += `<button class="ccard${on ? '' : ' lock'}" data-id="${c.id}" style="--rc:${RARITY[c.r].color}"><b>${on ? c.n : '???'}</b><i>${RARITY[c.r].name}</i></button>`; }
+  $('bookList').innerHTML = h; $('bookN').textContent = all.filter(c => S.book[c.id]).length + '/' + all.length; $('bookInfo').textContent = 'Tap a card to read it.';
+  $('bookList').querySelectorAll('.ccard').forEach(b => b.onclick = () => {
+    $('bookList').querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); const c = CARD_BY_ID[b.dataset.id];
+    $('bookInfo').innerHTML = S.book[c.id] ? `<b>${c.n}</b> · ${RARITY[c.r].name} ${tl(c.slot)}${c.max > 1 ? ` · ${c.max} levels` : ''}${c.hero ? ` · ${c.hero} only` : ''}<br>${c.at ? c.at.map((x, i) => `${c.at.length > 1 ? 'Level ' + (i + 1) + ': ' : ''}${cardTxt(c, i + 1)}`).join('<br>') : cardTxt(c, 1)}` : 'Not found yet. Use this card in an adventure to unlock it.';
+  });
+}
+$('mBook').onclick = () => { menuClose(); renderBook(); $('bookOv').classList.add('on'); SFX('open_001'); };
+$('bookOv').onclick = e => { if (e.target === $('bookOv')) $('bookOv').classList.remove('on'); };
+$('bookClose').onclick = () => { $('bookOv').classList.remove('on'); SFX('close_001'); };
 
 // ---------- events ----------
 const TRAVELERS = [
@@ -1264,6 +1285,8 @@ const DEBUG = [
   ['+5 random fruit', false, () => { log('[debug] ' + findFood(5), 'muted'); }],
   ['+500 coins', false, () => { S.coins += 500; }],
   ['+50 scrap', false, () => { S.junk += 50; }],
+  ['Reveal all cards', false, () => { CARDS_ALL.forEach(c => { S.book[c.id] = 1; }); }],
+  ['Clear card book', false, () => { S.book = {}; }],
   ['Give loot (1 of each)', false, () => { Object.keys(LOOT).forEach(k => addLoot(k, 1)); }],
   ['Give 10 junk', false, () => { addLoot('rust_nail', 10); }],
   ['Ally joins next fight', true, () => { DBG.ally = 'valkyrie'; log('[debug] The Valkyrie will join your next fight.', 'muted'); }],
@@ -1336,11 +1359,11 @@ function statViews() {       // [{tab, title, sub(), html(), extra}] for you, ea
   for (const a of al) {
     const vr = a.comp && ARCSK.meadow.vars[a.v || 0], vn = vr ? (typeof vr === 'string' ? vr : vr.n || vr.name || '') : '';
     v.push({ tab: a.def.name, title: a.def.name + (vn ? ' · ' + vn : ''), sub: () => `HP ${Math.max(0, Math.ceil(a.hp))}/${a.max}${a.down ? ' · down' : ''} · Threat ${r1(a.def.threat)}`,
-      html: () => statSheet({ maxhp: a.max, atk: a.atk, mp: 0, def: a.df, mdef: a.mdf }, null, true), extra: a.comp ? ['<b>Companion</b>: no attack of his own; he takes hits for you.'] : [] });
+      html: () => statSheet({ maxhp: a.max, atk: a.atk, mp: 0, def: a.df, mdef: a.mdf, spd: a.spd || 100 }, null, true), extra: a.comp ? ['<b>Companion</b>: no attack of his own; he takes hits for you.'] : [] });
   }
   if (curFoe) { const e = curFoe;
     v.push({ tab: e.name, title: e.name, sub: () => `HP ${Math.max(0, Math.ceil(e.hp))}/${e.maxhp} · ${DT_NAME[e.dtype] || 'Physical'} damage`,
-      html: () => statSheet({ maxhp: e.maxhp, atk: e.atk, mp: 0, def: e.def, mdef: e.mdef == null ? e.def : e.mdef, combo: e.combo || 0 }, null, true), extra: abilLines(e) }); }
+      html: () => statSheet({ maxhp: e.maxhp, atk: e.dtype === 'mag' ? 0 : e.atk, mp: e.dtype === 'phys' || !e.dtype ? 0 : e.atk, def: e.def, mdef: e.mdef == null ? e.def : e.mdef, combo: e.combo || 0, spd: e.spd || 100 }, null, true), extra: abilLines(e) }); }
   return v;
 }
 let stView = 0;

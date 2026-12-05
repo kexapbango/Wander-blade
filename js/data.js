@@ -115,10 +115,10 @@ const UP_ABILITY = {
   shadowStep: { name: 'Shadow Step', max: 5, f: (p, r) => { p.shadow = { lo: r >= 5 ? 2 : 1, hi: r >= 5 ? 4 : 2, mul: .45 + .10 * (r - 1) }; },
     d: r => `After every dodge, counter with ${uv((r >= 5 ? '2-4' : '1-2'))} knives at ${uv(45 + 10 * (r - 1) + '%')} ATK each`,
     r5: '2-4 knives per counter instead of 1-2' },
-  // Iron Resolve (4d-4a): each hit taken or dodged adds rank% hybrid DEF this fight, up to 10 stacks (50% at rank 5). Every DEF point gives +1% ATK, always capped at +50%. Rank 5: +10% of hybrid DEF as bonus damage.
-  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => p.resolve = { def: .01 * r, per: .01, max: 10, cap: .5, bonus: r >= 5 ? .1 : 0 },
-    d: r => `Each hit taken or dodged adds ${uv(r + '%')} hybrid DEF this fight, up to 10 stacks. Every DEF point adds +1% ATK, up to +50%`,
-    r5: '+10% of your hybrid DEF as bonus damage' },
+  // Iron Resolve (C1): each hit taken or dodged adds rank% hybrid DEF this fight, up to 10 stacks (50% at rank 5). Thorns 10% per rank (50% at rank 5, adds to Thorns cards). Rank 5: heal 50% of the damage Thorns deals. No DEF-to-ATK conversion any more.
+  ironResolve: { name: 'Iron Resolve', max: 5, f: (p, r) => { p.resolve = { def: .01 * r, max: 10, heal: r >= 5 ? .5 : 0 }; p.thorns += .1 * r; },
+    d: r => `Each hit taken or dodged adds ${uv(r + '%')} hybrid DEF this fight, up to 10 stacks. Reflects ${uv(10 * r + '%')} of the damage you take`,
+    r5: 'you heal for half of the damage your Thorns deal' },
 };
 
 
@@ -199,7 +199,7 @@ const STATS = [
 const HEROES = [
   { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
   { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
-  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:9, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
+  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 
