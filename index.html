@@ -182,7 +182,9 @@ body.cut #p-adv { top:0; }
 .dcards { display:none; grid-template-columns:1fr 1fr; gap:.35em; margin-bottom:.6em; } .dcards.on { display:grid; }
 .dcards button { border-left:.45em solid var(--rc); text-align:left; }
 .dcards .dh { grid-column:1/-1; font-size:.8em; font-weight:bold; text-align:left; border-bottom:.1em solid currentColor; margin-top:.3em; } .dcards button em { display:block; font-style:normal; font-size:.7em; opacity:.6; text-transform:uppercase; }
-#effRow { position:relative; flex-wrap:wrap; gap:.35em; } #effRow:empty { display:none; }
+#effRow { position:absolute; left:.5em; top:3.2em; display:flex; flex-wrap:wrap; gap:.35em; max-width:45%; font-size:.8em; z-index:5; } #effRow:empty { display:none; }      /* your effects: top left of the scene, mirrors the enemy's on the right */
+#bookList { display:grid; grid-template-columns:repeat(3, 1fr); gap:.35em; } #bookList h4 { grid-column:1 / -1; margin:.3em 0 0; font-size:.8em; padding:.2em 0; background:#2b1d14; color:#ffe9b0; border-radius:.4em; } #bookList .ccard { margin:0; } #bookList .ccard.lock { opacity:.55; }
+.ctx span span { font-size:1em; }
 .eff { position:relative; display:inline-flex; align-items:center; justify-content:center; width:1.9em; height:1.9em; background:#1d130c; border:.12em solid var(--c); border-radius:.45em; cursor:pointer; }
 .eff svg { width:1.15em; height:1.15em; fill:var(--c); } .eff i { position:absolute; right:-.2em; top:-.25em; width:0; height:0; border-left:.32em solid transparent; border-right:.32em solid transparent; } .eff i.up { border-bottom:.5em solid #7be07b; } .eff i.dn { border-top:.5em solid #ff6b6b; top:auto; bottom:-.25em; }
 .eff u { position:absolute; right:-.1em; bottom:-.2em; font-size:.65em; line-height:1; text-decoration:none; color:#fff; background:#000a; border-radius:.5em; padding:.1em .25em; }
@@ -207,13 +209,14 @@ body.cut #p-adv { top:0; }
   <div class="page on" id="p-adv">
     <canvas id="cv"></canvas>
     <div id="foeEff"></div>
+    <div id="effRow"></div>
     <button id="skipBtn">Skip &raquo;</button>
     <div id="capt"></div>
     <h2 id="stageName">1. Meadow Road</h2>
     <p id="restNote">Resting... events still find you, just slower.</p>
     <button class="cbtn yellow" id="start">START</button>
     <button id="menuBtn" aria-label="Menu"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="2.6" rx="1.2"/><rect x="3" y="8.7" width="14" height="2.6" rx="1.2"/><rect x="3" y="13.4" width="14" height="2.6" rx="1.2"/></svg></button>
-    <div id="menuDd"><button id="mBag">Fruit bag <b id="bagN">0</b></button><button id="mLoot">Loot bag <b id="lootN">0</b></button><button id="mGlo">Glossary</button><button id="mSet">Settings</button><button id="mStat">Stats</button><button id="mChal" style="display:none">Boss Challenge</button></div>
+    <div id="menuDd"><button id="mBag">Fruit bag <b id="bagN">0</b></button><button id="mLoot">Loot bag <b id="lootN">0</b></button><button id="mBook">Card Book</button><button id="mGlo">Glossary</button><button id="mSet">Settings</button><button id="mStat">Stats</button><button id="mChal" style="display:none">Boss Challenge</button></div>
     <button id="cardsBtn" aria-label="Your cards"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="15" rx="2" transform="rotate(-12 8 13)"/><rect x="9" y="3" width="11" height="15" rx="2" class="f"/></svg><b id="cardsN">0</b></button>
     <div id="panel">
       <div id="statbar">
@@ -229,7 +232,6 @@ body.cut #p-adv { top:0; }
         <span class="st"><img src="assets/items/genericItem_color_159.png?v=39" alt="">+<b id="rCoins">0</b></span>
         <span class="st"><img src="assets/items/scrap.png?v=39" alt="">+<b id="rJunk">0</b></span>
        </div>
-       <div class="row" id="effRow"></div>
       </div>
       <div id="dayhead">Day <span id="day">1</span></div>
       <div id="log"></div>
@@ -242,6 +244,7 @@ body.cut #p-adv { top:0; }
     <div class="ov" id="statOv"><div class="box cards"><h3 id="stTitle">Stats</h3><p id="stSub" style="margin:0 0 .5em"></p><div id="stTabs"></div><div id="stBody" class="statsheet"></div><div id="stAbil"></div><div class="row"><button class="cbtn grey" id="stClose">Close</button></div></div></div>
     <div class="ov" id="bagOv"><div class="box bag"><h3>Fruit bag</h3><div id="bagGrid"></div><p id="bagInfo"></p><div class="row"><button class="cbtn grey" id="bagClose">Close</button><button class="cbtn green" id="bagEat">Eat</button></div></div></div>
     <div class="ov" id="lootOv"><div class="box bag"><h3>Loot bag</h3><div id="lootGrid"></div><p id="lootInfo"></p><div class="row"><button class="cbtn yellow" id="lootSell">Sell</button><button class="cbtn green" id="lootScrap">Scrap</button><button class="cbtn red" id="lootDrop">Discard</button></div><div class="row"><button class="cbtn grey" id="lootAll">One at a time</button><button class="cbtn grey" id="lootClose">Close</button></div></div></div>
+    <div class="ov" id="bookOv"><div class="box cards"><h3>Card Book <small id="bookN"></small></h3><div id="bookList"></div><p id="bookInfo" style="font-size:.75em;min-height:3.6em;line-height:1.4"></p><div class="row"><button class="cbtn grey" id="bookClose">Close</button></div></div></div>
     <div class="ov" id="cardsOv"><div class="box cards"><h3>Your cards</h3><p id="cardsNote"></p><div id="cardsCols"></div><div id="cardsMyth"></div><p id="cardsInfo">Tap a card to read it.</p><div class="row"><button class="cbtn grey" id="cardsClose">Close</button></div></div></div>
     <div class="ov" id="chalOv"><div class="box"><h3>Boss Challenge</h3><p id="chalTx"></p><div id="chalArcs" style="display:grid;gap:.4em;margin-bottom:.8em"></div><div class="row" id="chalDiff" style="margin-bottom:.8em"></div><div class="row"><button class="cbtn grey" id="chalNo">Close</button><button class="cbtn red" id="chalGo">Fight</button></div></div></div>
     <div class="ov" id="confirmOv"><div class="box"><h3 id="cTitle">Abandon run?</h3><p id="cMsg"></p><div class="row"><button class="cbtn grey" id="cNo">Cancel</button><button class="cbtn red" id="cYes">Yes</button></div></div></div>
@@ -263,15 +266,15 @@ body.cut #p-adv { top:0; }
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '5a';  /* bump on every release: cache-busts scripts and assets */</script>
-<script src="js/data.js?v=5a"></script>
-<script src="js/cards.js?v=5a"></script>
-<script src="js/rig.js?v=5a"></script>
-<script src="js/rigs_heroes.js?v=5a"></script>
-<script src="js/rigs_creatures.js?v=5a"></script>
-<script src="js/scene.js?v=5a"></script>
-<script src="js/app.js?v=5a"></script>
-<script src="js/adventure.js?v=5a"></script>
-<script src="js/encounters.js?v=5a"></script>
+<script>const VER = '5a-c2c';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=5a-c2c"></script>
+<script src="js/cards.js?v=5a-c2c"></script>
+<script src="js/rig.js?v=5a-c2c"></script>
+<script src="js/rigs_heroes.js?v=5a-c2c"></script>
+<script src="js/rigs_creatures.js?v=5a-c2c"></script>
+<script src="js/scene.js?v=5a-c2c"></script>
+<script src="js/app.js?v=5a-c2c"></script>
+<script src="js/adventure.js?v=5a-c2c"></script>
+<script src="js/encounters.js?v=5a-c2c"></script>
 </body>
 </html>
