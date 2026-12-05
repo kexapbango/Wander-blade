@@ -34,7 +34,7 @@ const CARD_POOL = [
 ];
 // Damage Reduction (dr) and Resilience (resil) stack MULTIPLICATIVELY (diminishing returns): every source calls stackDR / stackRes; stats() caps each at 80%.
 const stackDR = (p, x) => { p.dr = 1 - (1 - (p.dr || 0)) * (1 - x); }, stackRes = (p, x) => { p.resil = 1 - (1 - (p.resil || 0)) * (1 - x); };
-const HERO_BASE = { threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:2.0, chpen:0, combo:0, comboMax:1, ppen:0, mpen:0, acc:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
+const HERO_BASE = { spd:100, threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:2.0, chpen:0, combo:0, comboMax:1, ppen:0, mpen:0, acc:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
   ironSkin:0, berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.5, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false,
   fresh:0, counterStance:0, momentum:0, execute:0, parry:0, overdrive:0, drain:0 };   // Step 4 prep: unique-card hooks (0 = off)
 

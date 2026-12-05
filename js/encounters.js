@@ -32,7 +32,7 @@ function payCoins(base) {                                      // a coin reward 
 async function giveReward(big, noFood) {                       // a random thank-you: coins / fruit / a short buff / (big) a skill pick
   const r = Math.random(), f = noFood ? 0 : .3;
   if (r < .45) { const { c, lk } = payCoins(big ? 24 : 12); log(`+${c} coins${lk ? '. Lucky!' : '.'}`, 'good'); }
-  else if (r < .45 + f) { log(findFood(big ? 2 : 1) || 'Nothing fits in your backpack.', 'good'); }
+  else if (r < .45 + f) { log(findFood(big ? 2 : 1) || 'Nothing fits in your fruit bag.', 'good'); }
   else if (r < (big ? .9 : 1)) { const b = Math.random() < .5 ? ['atk', 1.15, '+15% ATK'] : ['def', 1.2, '+20% DEF']; buff(b[0], b[1], 3, `A boost: ${b[2]} for the next 3 fights.`); }
   else await sc(chooseCard());
 }

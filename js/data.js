@@ -3,15 +3,15 @@
 // intro = line shown when you meet it
 // def = Physical DEF, mdef = Magical DEF (optional, defaults to def): damage reduction = DEF / (DEF + 60). dtype = what its attacks are: 'phys' (default), 'mag' or 'hyb' (hybrid: half the hit is cut by each DEF). combo = chance to attack again in the same turn
 const ENEMIES = {
-  goblin:  { fx:'goblin', name:'Goblin Thief',  hp:30,  atk:7,  def:2,  combo:.25, xp:8,  coin:3, intro:['A goblin darts out of the bushes.','A sneaky goblin eyes your coin purse.'] },
+  goblin:  { spd:120, fx:'goblin', name:'Goblin Thief',  hp:30,  atk:7,  def:2,  combo:.25, xp:8,  coin:3, intro:['A goblin darts out of the bushes.','A sneaky goblin eyes your coin purse.'] },
   satyr:   { fx:'satyr1', name:'Satyr Scout',   hp:42,  atk:8,  def:3,  combo:.15, xp:10, coin:4, intro:['A satyr scout steps out of the bushes.','A horned satyr grins and raises his club.'] },
   satyr2:  { fx:'satyr2', name:'Satyr Raider',  hp:55,  atk:9,  def:4,  combo:.2,  xp:12, coin:5, intro:['A satyr raider charges down the road.','A satyr raider blocks your way.'] },
   satyr3:  { fx:'satyr3', name:'Satyr Brute',   hp:62,  atk:10, def:5,  combo:.15, xp:13, coin:5, intro:['A hulking satyr stomps onto the road.'] },
-  orc:     { fx:'orc',    name:'Orc Warrior',   hp:70,  atk:11, def:6,  combo:.1,  xp:14, coin:6, intro:['An orc roars and swings his blade.','An orc warrior bars the road.'] },
-  golem:   { fx:'golem1', name:'Stone Golem',   hp:95,  atk:10, def:12, combo:0,   xp:15, coin:7, intro:['The ground shakes. A stone golem!','A mossy golem lumbers into the road.'] },
-  golem2:  { fx:'golem2', name:'Rock Golem',    hp:100, atk:11, def:13, combo:0,   xp:16, coin:7, intro:['A rock golem rumbles out of the hills.'] },
-  golem3:  { fx:'golem3', name:'Ancient Golem', hp:105, atk:12, def:14, combo:0,   xp:17, coin:8, intro:['An ancient golem wakes up and glares at you.'] },
-  ogre:    { fx:'ogre',   name:'Ogre',          hp:110, atk:13, def:8,  combo:.1,  xp:18, coin:8, intro:['An ogre looms over the road.','The ogre sniffs the air and grunts.'] },
+  orc:     { spd:90, fx:'orc',    name:'Orc Warrior',   hp:70,  atk:11, def:6,  combo:.1,  xp:14, coin:6, intro:['An orc roars and swings his blade.','An orc warrior bars the road.'] },
+  golem:   { spd:70, fx:'golem1', name:'Stone Golem',   hp:95,  atk:10, def:12, combo:0,   xp:15, coin:7, intro:['The ground shakes. A stone golem!','A mossy golem lumbers into the road.'] },
+  golem2:  { spd:70, fx:'golem2', name:'Rock Golem',    hp:100, atk:11, def:13, combo:0,   xp:16, coin:7, intro:['A rock golem rumbles out of the hills.'] },
+  golem3:  { spd:70, fx:'golem3', name:'Ancient Golem', hp:105, atk:12, def:14, combo:0,   xp:17, coin:8, intro:['An ancient golem wakes up and glares at you.'] },
+  ogre:    { spd:80, fx:'ogre',   name:'Ogre',          hp:110, atk:13, def:8,  combo:.1,  xp:18, coin:8, intro:['An ogre looms over the road.','The ogre sniffs the air and grunts.'] },
 };
 // scenes = number of encounters in the stage (the last one is always the boss)
 // theme = placeholder colours until the arc has its own art in assets/scene/arcN/ (tint recolours arc 1's art)
@@ -30,6 +30,13 @@ const STAGES = [
 ]; // after the last stage the list loops with tougher enemies (endless)
 
 // Non-fight encounters: text shown when you reach them
+// Loot (Step 5a): the loot bag. kind 'junk' = sold for coins or turned into scrap; 'keep' = keepsakes / adventure-only items, kept or discarded. Icons are placeholders.
+const LOOT = {
+  rust_nail:  { name: 'Rusty Nail',     icon: 'assets/items/genericItem_color_141.png', kind: 'junk', coins: 2, scrap: 1 },
+  torn_cloth: { name: 'Torn Cloth',     icon: 'assets/items/genericItem_color_144.png', kind: 'junk', coins: 3, scrap: 1 },
+  cracked_pot:{ name: 'Cracked Pot',    icon: 'assets/items/genericItem_color_159.png', kind: 'junk', coins: 6, scrap: 2 },
+  feather:    { name: 'Strange Feather',icon: 'assets/items/backpack.png',              kind: 'keep', info: 'A keepsake.' },
+};
 // Food (Step 3.6): goes into the backpack, eaten by hand to refill hunger. w = how often it is found.
 const FOODS = {
   blueberry:    { name: 'Blueberries',  icon: 'assets/items/food/blueberry.png',    hunger: 8,  w: 25 },
@@ -135,6 +142,7 @@ const GLOSSARY = [
   ['Penetration', 'r', 'Ignores part of the enemy DEF. Physical Penetration works on physical damage, Magic Penetration on magical.'],
   ['Block', 'b', 'A chance to halve a hit.'],
   ['Evasion', 'y', 'A chance to avoid a hit completely, up to 55%.'],
+  ['Speed', 'r', 'Every fighter has a speed (100 is normal). Each round the faster side gains its speed divided by the other side\'s, and acts once for every whole point, keeping the rest for later rounds (1.5 gives 1, 2, 1, 2 actions). Never more than 2 actions a round. An action is a full turn of hits and combos; skills and every-Nth-round effects count rounds, not actions.'],
   ['Resilience', 'b', 'A chance to resist being stunned. Sources stack with diminishing returns, never above 80%. Frozen and Suppress ignore it.'],
   ['Stun, Frozen, Suppress', 'y', 'Stun: you lose your next turn. Frozen: you lose your next turn and Resilience cannot stop it. Suppress: no skills for a few rounds, Resilience cannot stop it.'],
   ['Burn and Poison', 'm', 'Damage over time: a percent of the enemy max HP every round. Up to 5 stacks, half on bosses. Magic DEF reduces it, Magic Penetration applies, it never crits.'],
@@ -153,10 +161,10 @@ const KW = [[/Physical DEF|Magical DEF|hybrid DEF|damage blocked|halve a hit|DEF
 const KW_RE = new RegExp('\\b(?:' + KW.map(k => k[0].source).join('|') + ')\\b', 'g'), kwCat = w => (KW.find(k => new RegExp('^(?:' + k[0].source + ')$').test(w)) || [])[1];
 const kw = html => String(html).replace(/(<[^>]+>)|([^<]+)/g, (m, tag, txt) => tag ? tag : txt.replace(KW_RE, w => `<span class="kw ${kwCat(w)}">${w}</span>`));
 const ROLES = {
-  tank:     { n: 'Tank', compHp: 1.25, defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
+  tank:     { n: 'Tank', compHp: 1.25, defCap: .70,     shield: true,  d: 'High HP and DEF, low ATK. Draws hits and steps in for allies.',   base: { spd: 90, maxhp: 145, atk: 9, block: .1, def: 15, mdef: 15, crit: 0, threat: 2.5, guard: .3 } },
   fighter:  { n: 'Fighter', compHp: 1.5, defCap: .45,  shield: true,  d: 'Balanced HP, ATK and DEF. Can fight and can hold a shield.',        base: { maxhp: 125, atk: 14, def: 11, mdef: 11, crit: .05, block: .05, threat: 2, guard: .15 } },
   ranger:   { n: 'Ranger', defCap: .25,   shield: false, d: 'Glass cannon: high ATK, low HP and DEF.',                          base: { maxhp: 90, atk: 21, def: 3.2, mdef: 3.2, crit: .10 } },
-  assassin: { n: 'Assassin', defCap: .25, shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { maxhp: 105, atk: 11, def: 3.2, mdef: 3.2, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
+  assassin: { n: 'Assassin', defCap: .25, shield: false, d: 'Flexible stats with evasion and combos instead of raw power.',     base: { spd: 110, maxhp: 105, atk: 11, def: 3.2, mdef: 3.2, crit: .15, combo: .2, comboMax: 1, dodge: .15 } },
   mage:     { n: 'Mage', defCap: .25, mdefCap: .30,     shield: false, d: 'Fights with Magic Power: skills, magic penetration, spellvamp.',    base: { maxhp: 80, atk: 0, mp: 20, def: 4, mdef: 9, crit: .05, atype: 'mag' } },
   support:  { n: 'Support', defCap: .35,  shield: false, d: 'Keeps allies and itself up: shields, healing, resilience.',        base: { maxhp: 110, atk: 8, def: 8, mdef: 8, resil: .1, threat: 1.2 } },
 };
@@ -173,6 +181,7 @@ const STATS = [
   { k: 'critDmg',  n: 'Crit dmg',    f: 'p', basic: true, d: 'Damage of a critical hit.' },
   { k: 'ppen',     n: 'Phys Pen',    f: 'p', basic: true, d: 'Share of enemy Physical DEF your attacks ignore.' },
   { k: 'mpen',     n: 'Magic Pen',   f: 'p', basic: true, d: 'Share of enemy Magical DEF your magic ignores.' },
+  { k: 'spd',      n: 'Speed',       f: 'n', basic: true, d: 'Faster than the enemy: you act more often. Slower: it does.' },
   { k: 'dodge',    n: 'Evasion',     f: 'p', basic: true, d: 'Chance to avoid a hit.' },
   { k: 'acc',      n: 'Accuracy',    f: 'p', basic: true, cardOnly: true, d: 'Cuts the enemy evasion against your attacks.' },
   { k: 'dr',       n: 'Dmg Red.',    f: 'p', basic: true, d: 'Less damage taken from every hit.' },
