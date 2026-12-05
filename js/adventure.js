@@ -92,7 +92,8 @@ document.addEventListener('click', e => {
   tip.style.left = left + 'px'; tip.style.top = (above ? sp.offsetTop - tip.offsetHeight - 9 : sp.offsetTop + sp.offsetHeight + 9) + 'px'; tip.style.setProperty('--ax', (cx - left) + 'px'); if (above) tip.classList.add('up');
 });
 let resetting = false;
-function save() { if (resetting) return; if (S.run && S.run.cards && !S.run.chal) for (const id in S.run.cards) S.book[id] = 1; S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+function bookSync() { if (S.run && S.run.cards && !S.run.chal) for (const id in S.run.cards) S.book[id] = 1; }      // cards of the current run go into the Card Book (called before a run is cleared too)
+function save() { if (resetting) return; bookSync(); S.t = Date.now(); try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
 
 if (S.chalBak) { const b = S.chalBak; S.hp = b.hp; S.hunger = b.hunger; S.coins = b.coins; S.junk = b.junk; S.bag = b.bag; S.loot = b.loot || S.loot; S.chalBak = null; if (S.run && S.run.chal) S.run = null; }      // the app closed during a Boss Challenge: put everything back
 let run = S.run, mode = 'idle', paused = false, busy = false;
@@ -206,16 +207,32 @@ function wait(ms) {
 async function sc(p) { const id = run && run.id, v = await p; if (!run || run.id !== id) throw 'abort'; return v; }
 
 // ---------- day plan ----------
-function planDay() {
-  // every node is a '?' (weighted roll from T.ENC) with guardrails; only the arc's last day ends with the (visible) boss
-  const last = run.day >= daysInArc(), n = T.NODES_PER_DAY - (last ? 1 : 0);
-  const keys = Object.keys(T.ENC), tot = keys.reduce((s, k) => s + T.ENC[k], 0);
-  const roll = () => { let x = Math.random() * tot; for (const k of keys) if ((x -= T.ENC[k]) < 0) return k; return keys[0]; };
+const fightMul = () => { const c = (run && run.cards) || {}; return (c.dtrouble ? 2 : 1) * (c.brutal ? .5 : 1); };        // how often a '?' is a fight, next to normal (Double Trouble x2, Brutal Expedition x0.5)
+function rollDay(W, n, minF) {                  // n '?' nodes by weight, redrawn until the day guardrails hold
+  const keys = Object.keys(W), tot = keys.reduce((s, k) => s + W[k], 0);
+  const roll = () => { let x = Math.random() * tot; for (const k of keys) if ((x -= W[k]) < 0) return k; return keys[0]; };
   const okDay = d => { const c = k => d.filter(r => r === k).length;
-    if (c('fight') + c('elite') + c('pack') < T.DAY_MIN_FIGHTS || c('npc') < T.DAY_MIN_NPC || c('elite') > T.DAY_MAX_ELITE) return false;
+    if (c('fight') + c('elite') + c('pack') < minF || c('npc') < T.DAY_MIN_NPC || c('elite') > T.DAY_MAX_ELITE) return false;
     for (let i = T.MAX_SAME_IN_ROW; i < d.length; i++) if (d.slice(i - T.MAX_SAME_IN_ROW, i + 1).every(r => r === d[i])) return false;
     return true; };
   let d; for (let i = 0; i < 500; i++) { d = Array.from({ length: n }, roll); if (okDay(d)) break; }
+  return d;
+}
+const FIGHT_KEYS = ['fight', 'pack', 'elite'], KCAL = {};
+function fightWeights(m, minF) {                // T.ENC with the fight / pack / elite weights scaled so that, AFTER the guardrails, their share of '?' nodes is m times the normal share (tried out once per m, then kept)
+  const mk = k => { const W = Object.assign({}, T.ENC); FIGHT_KEYS.forEach(x => W[x] = T.ENC[x] * k); return W; };
+  const share = (W, mf) => { let f = 0, t = 0; for (let i = 0; i < 400; i++) rollDay(W, T.NODES_PER_DAY, mf).forEach(r => { t++; if (FIGHT_KEYS.includes(r)) f++; }); return f / t; };
+  if (KCAL[m] == null) {
+    const goal = Math.min(.85, share(T.ENC, T.DAY_MIN_FIGHTS) * m); let lo = .05, hi = 40;
+    for (let i = 0; i < 12; i++) { const mid = Math.sqrt(lo * hi); if (share(mk(mid), minF) < goal) lo = mid; else hi = mid; }
+    KCAL[m] = Math.sqrt(lo * hi);
+  }
+  return mk(KCAL[m]);
+}
+function planDay() {
+  // every node is a '?' (weighted roll from T.ENC) with guardrails; only the arc's last day ends with the (visible) boss
+  const last = run.day >= daysInArc(), n = T.NODES_PER_DAY - (last ? 1 : 0), m = fightMul();
+  const d = m === 1 ? rollDay(T.ENC, n, T.DAY_MIN_FIGHTS) : rollDay(fightWeights(m, m < 1 ? 1 : T.DAY_MIN_FIGHTS), n, m < 1 ? 1 : T.DAY_MIN_FIGHTS);      // Double Trouble / Brutal Expedition change how often a '?' is a fight
   run.plan = d.map(real => ({ t: '?', real }));
   if (last) run.plan.push({ t: 'boss', real: 'boss' });
   valkPlan();
@@ -224,9 +241,10 @@ function planDay() {
 // ---------- fights ----------
 function makeEnemy(key, kind) {
   const d = ENEMIES[key], a = S.arc, day = run.day, el = kind === 'elite', tr = 1 + .8 * tier(a);
-  const hm = (1 + .1 * (day - 1)) * (el ? 1.5 : 1) * tr, am = (1 + .06 * (day - 1)) * (el ? 1.25 : 1) * tr;
+  const bm = run.cards && run.cards.brutal ? (el ? 1.2 : 1.5) : 1;        // Brutal Expedition: 1.5x HP, ATK, DEF and MDEF (Elites 1.2x; bosses are made elsewhere)
+  const hm = (1 + .1 * (day - 1)) * (el ? 1.5 : 1) * tr * bm, am = (1 + .06 * (day - 1)) * (el ? 1.25 : 1) * tr * bm;
   return { name: (el ? 'Big ' : '') + (d.name || key[0].toUpperCase() + key.slice(1)), fx: d.fx, elite: el, hp: Math.round(d.hp * hm), maxhp: Math.round(d.hp * hm),
-    atk: d.atk * am, def: (d.def || 0) * tr * kNow() / T.DEF_K, mdef: (d.mdef == null ? d.def || 0 : d.mdef) * tr * kNow() / T.DEF_K, dtype: d.dtype || 'phys', spd: d.spd || 100, combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr * T.XP_MUL), coin: d.coin * (el ? 2 : 1) * tr * (1 + T.COIN_ARC * (a % STAGES.length)),
+    atk: d.atk * am, def: (d.def || 0) * tr * bm * kNow() / T.DEF_K, mdef: (d.mdef == null ? d.def || 0 : d.mdef) * tr * bm * kNow() / T.DEF_K, dtype: d.dtype || 'phys', spd: d.spd || 100, combo: d.combo || 0, xp: Math.round(d.xp * (el ? 2 : 1) * tr * T.XP_MUL), coin: d.coin * (el ? 2 : 1) * tr * (1 + T.COIN_ARC * (a % STAGES.length)),
     intro: (el ? 'A big one! ' : '') + pick(d.intro), boss: false };
 }
 function makeBoss() {
@@ -242,26 +260,25 @@ const DMG_COL = { phys: '#ff6b6b', mag: '#b57bff', hyb: '#e58bd8' };
 
 async function heroAttack(e, p, st, free) {        // free = {mul}: a counter shot (Shadow Step / Parry): no shot count, no combo, no extras
   if (DBG.win) { DBG.win = false; e.hp = 0; (e.mins || []).forEach(m => { if (m.group) m.hp = 0; }); Scene.enemyHp(0, e.maxhp); Scene.float('DEBUG WIN', '#ff6bd6', 'enemy', true); return; }
-  let atk = (p.atype === 'mag' ? p.mp : p.atype === 'hyb' ? p.atk + p.mp : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = penOf(p, p.atype), miss = false, copy = 0;      // Archmage: x0.5
+  let atk = (p.atype === 'mag' ? p.mp : p.atype === 'hyb' ? p.atk + p.mp : p.atk) * (S.hp < p.maxhp * .5 ? 1 + p.berserk : 1) * (p.atkMul || 1), charged = false, pen = penOf(p, p.atype), miss = false;      // Archmage: x0.5
   if (p.sbash) atk += (.1 + .1 * p.sbash) * (p.def + p.mdef);       // Shield Bash: 20/30/40% of EACH defense (Physical and Magical) is added to ATK (total 40/60/80% of the two)
-  if (free) atk *= free.mul;
+  if (free) { atk *= free.mul; if (free.counter && p.counterBoost) atk *= 1 + p.counterBoost; }      // Counter Stance: counterattacks deal more
   else {
     st.attacks++;
     if (p.triple && st.attacks % 3 === 0) atk *= 1 + p.triple;
     if (p.opening && st.attacks === 1) atk *= 1 + p.opening;           // Opening Shot (Forest Archer special)
-    if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; pen += p.chpen; atk *= 1 + p.eagle.mul; Scene.float('Eagle Eye!', '#ffd23f', 'hero'); }   // charged arrow, always crits
+    if (p.eagle && st.attacks % p.eagle.n === 0) { charged = true; pen += p.chpen; atk *= (1 + p.eagle.mul) * (1 + p.deadEye); Scene.float('Eagle Eye!', '#ffd23f', 'hero'); }   // charged arrow, always crits
     if (p.fresh && st.t < 2) atk *= 1 + p.fresh;                       // Fresh Legs: the first 2 rounds
-    if (p.counterStance && st.counter) { atk *= 1 + p.counterStance; pen = 1 - (1 - pen) * .5; st.counter = false; }   // Counter Stance: after a hit you took: +30%, ignores half the DEF
+    if (p.counterStance && st.counter) { atk *= 1 + p.counterStance; st.counter = false; }   // Counter Stance: the attack after a counterattack
     if (p.momentum) atk *= 1 + p.momentum * Math.min(10, st.attacks - 1);                                            // Momentum
     if (st.spell) { atk *= 1 + p.spellblade; st.spell = false; }       // Spellblade: the attack after a skill cast
-    if (st.copy) { copy = st.copy; st.copy = 0; }                      // Copycat: the boss's heavy blow comes back
     if (p.dice) { const r = 1 + Math.floor(Math.random() * 6); if (r === 6) { atk *= 3; Scene.float('Six!', '#ffd23f', 'hero'); } else if (r === 1) miss = true; }   // Loaded Dice
   }
   const crit = !miss && (charged || Math.random() < p.crit); if (crit) atk *= p.critDmg;
-  const t = pickFoe(e), id = t.id || 'enemy', hp0 = t.hp;      // boss fights: a living minion is the target first (decoy); packs: every enemy by its threat
+  const t = pickFoe(e), id = t.id || 'enemy';      // boss fights: a living minion is the target first (decoy); packs: every enemy by its threat
   if (miss) { await sc(Scene.attack('hero', t.off || 0)); Scene.float('Miss!', '#9fe3ff', id); GSFX('jump'); }
   else {
-    let dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), t.def, t.mdef, p.atype, pen) * (p.execute && t === e && e.hp < e.maxhp * .5 ? 1 + p.execute : 1))) + copy;      // Finisher: +120% below half HP
+    let dmg = Math.max(1, Math.round(reduceT(atk * rnd(.9, 1.1), t.def, t.mdef, p.atype, pen) * (p.execute && t === e && e.hp < e.maxhp * .5 ? 1 + p.execute * (e.boss ? .25 : e.elite ? .5 : 1) : 1)));      // Finisher: +40% below half HP (Elite half, Boss a quarter)
     await sc(Scene.attack('hero', t.off || 0));
     t.hp -= dmg; Scene.hurt(id, crit); GSFX('bump');
     if (t.id) Scene.minionHp(t.slot, t.hp, t.maxhp); else Scene.enemyHp(t.hp, t.maxhp);
@@ -269,17 +286,14 @@ async function heroAttack(e, p, st, free) {        // free = {mul}: a counter sh
     if (t.id && t.hp <= 0) { await wait(150); Scene.killMinion(t.slot); log(`You take down the ${t.name}!`, 'good'); }
     await reap(e);
     if (p.steal) { heal(dmg * p.steal, p); showStats(); }
-    if (p.execute && t === e && e.hp <= 0 && hp0 < e.maxhp * .25) {      // Finisher: a kill below 25% HP heals 10% max HP and drops extra coins
-      heal(p.maxhp * .1, p); const x = Math.max(1, Math.round(e.coin * .5)); gain(x, 0); Scene.float('Finisher! +' + x, '#ffd23f', 'hero'); showStats();
-    }
   }
-  if (!free && alive(e) && !p.bloodPact) {                           // skill cards: on a crit, then every Nth normal attack
+  if (!free && alive(e)) {                           // skill cards: on a crit, then every Nth normal attack
     if (crit) for (const [sid, d] of SKS(p)) if (d.trig.crit && alive(e)) await castSkill(e, p, st, sid);
     for (const [sid, d] of SKS(p)) if (d.trig.atk && st.attacks % d.trig.atk === 0 && alive(e)) await castSkill(e, p, st, sid);
   }
 }
 // ---------- skill engine (Step 4b Stages B + C): same rules as the sim (tools/balance_sim.js cast()). No animations yet: a label on the hero + damage numbers ----------
-const SK_COL = { spark: '#ffe14d', frost: '#8fd8ff', fireball: '#ff8a3d', venom: '#7be07b', meteor: '#ff6b3d', drain: '#c58bff', barrage: '#d9a8ff', starfall: '#ffd6ff', ember: '#ff9a4d', mending: '#fff3a0', chainlight: '#ffe14d', vine: '#8fe06b', blizzard: '#8fd8ff', dshield: '#fff3a0', storm: '#ffe14d', tempest: '#ffe14d', inferno: '#ff6b3d', phoenix: '#ffb050', timestop: '#d9c8ff' };
+const SK_COL = { spark: '#ffe14d', frost: '#8fd8ff', fireball: '#ff8a3d', venom: '#7be07b', meteor: '#ff6b3d', drain: '#c58bff', barrage: '#d9a8ff', starfall: '#ffd6ff', ember: '#ff9a4d', mending: '#fff3a0', chainlight: '#ffe14d', vine: '#8fe06b', blizzard: '#8fd8ff', dshield: '#fff3a0', storm: '#ffe14d', tempest: '#ffe14d', inferno: '#ff6b3d', phoenix: '#ffb050', timestop: '#d9c8ff', wisp: '#d9a8ff', rockfall: '#c9a36b', siphon: '#c58bff', thunderclap: '#ffe14d', ashwave: '#ff8a3d', lastspark: '#fff3a0' };
 const SKS = p => Object.keys(p.sk || {}).map(id => [id, SK_ALL[id]]).filter(([, d]) => d && d.trig);     // castable skills (passives like Echo have no trigger)
 const cdEff = (d, p) => Math.max(1, Math.round((d.trig.cd + (p.echo ? 1 : 0)) * (p.cdMul || 1)));         // Echo +1, Overclock x0.5
 async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (no crit) on the first living minion or the boss (or all of them), then burn/poison, slow, stun, heal, shield
@@ -315,7 +329,7 @@ async function castSkill(e, p, st, id, opt = {}) {  // one cast: magic damage (n
   if (d.resetCd) for (const x in st.cd) st.cd[x] = Math.max(0, cdEff(SK_ALL[x], p) - 1);                   // Tempest: every cooldown is ready next round
   if (p.spellblade && !opt.who) st.spell = true;                                                                          // Spellblade
   if (p.echo && !opt.echo && alive(e)) await castSkill(e, p, st, id, { echo: true, triggered: true });        // Echo: casts twice, the second does not retrigger
-  if (!opt.triggered && !p.bloodPact) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && alive(e) && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
+  if (!opt.triggered) for (const [cid, cd] of SKS(p)) if (cd.trig.cast && alive(e) && (cd.chance == null || Math.random() < cd.chance)) await castSkill(e, p, st, cid, { triggered: true });   // Chain Lightning / Storm Caller
   await wait(180);
 }
 async function roundStart(e, p, st, turn) {         // start of each round: Inferno Ground, Time Stop (once per fight)
@@ -323,7 +337,6 @@ async function roundStart(e, p, st, turn) {         // start of each round: Infe
   if (p.arc && p.arc.id === 'ward' && p.arc.v === 0 && S.hp > 0 && st.shield < p.maxhp * .10) {       // Verdant Ward, Renew: +1% max HP shield each round, up to 10%
     st.wardOn = true; st.shield = Math.min(p.maxhp * .10, st.shield + p.maxhp * .01); Scene.heroShield(st.shield, p.maxhp);
   }
-  if (p.bloodPact) return;
   for (const [id, d] of SKS(p)) {
     if (d.trig.fight && !st.once[id] && alive(e)) { st.once[id] = 1; await castSkill(e, p, st, id); }
     if (d.trig.round && alive(e)) await castSkill(e, p, st, id);
@@ -331,17 +344,16 @@ async function roundStart(e, p, st, turn) {         // start of each round: Infe
 }
 async function cdStage(e, p, st) {                  // "every N rounds" skills use a cooldown counter per skill (so Tempest can reset them). Blood Pact: no cooldowns, one cast a round for 4% max HP
   const l = SKS(p).filter(([, d]) => d.trig.atk || d.trig.cd || d.trig.crit || d.trig.round);
-  if (p.bloodPact) { if (!l.length || S.hp <= 1) return; const [id] = l[st.pact++ % l.length]; S.hp = Math.max(1, S.hp - p.maxhp * .04); showStats(); await castSkill(e, p, st, id); return; }
   for (const [id, d] of SKS(p)) if (d.trig.cd && alive(e)) { st.cd[id] = (st.cd[id] || 0) + 1; if (st.cd[id] >= cdEff(d, p)) { st.cd[id] = 0; await castSkill(e, p, st, id); } }
 }
-async function avoidTrig(e, p, st) { if (p.bloodPact) return; for (const [id, d] of SKS(p)) if (d.trig.avoid && alive(e)) await castSkill(e, p, st, id); }     // Vine Lash: on a dodge or block
+async function avoidTrig(e, p, st) { for (const [id, d] of SKS(p)) if (d.trig.avoid && alive(e)) await castSkill(e, p, st, id); }     // Vine Lash: on a dodge or block
 async function lowTrig(e, p, st) {                  // Divine Shield: once, below 40% HP
-  if (p.bloodPact || S.hp <= 0) return;
+  if (S.hp <= 0) return;
   for (const [id, d] of SKS(p)) if (d.trig.low && !st.once[id] && S.hp < p.maxhp * d.trig.low) { st.once[id] = 1; await castSkill(e, p, st, id); }
 }
 async function tryDeath(e, p, st) {                 // the hero fell: Phoenix Rebirth (revive + blast), then Last Word (1 HP + the damage you took). true = still alive
   const ph = p.sk && p.sk.phoenix && SK_ALL.phoenix;
-  if (ph && !st.once.phoenix && !p.bloodPact) { st.once.phoenix = 1; S.hp = Math.max(1, p.maxhp * ph.revive); Scene.float('Rebirth!', '#ffb050', 'hero', true); GSFX('magic'); showStats(); await wait(400); await castSkill(e, p, st, 'phoenix', { triggered: true }); consume('phoenix', 'once per adventure'); return true; }
+  if (ph && !st.once.phoenix) { st.once.phoenix = 1; S.hp = Math.max(1, p.maxhp * ph.revive); Scene.float('Rebirth!', '#ffb050', 'hero', true); GSFX('magic'); showStats(); await wait(400); await castSkill(e, p, st, 'phoenix', { triggered: true }); consume('phoenix', 'once per adventure'); return true; }
   if (p.lastWord && !st.lw) { st.lw = 1; S.hp = 1; const dm = Math.max(1, Math.round(st.taken * p.lastWord)); e.hp -= dm; Scene.enemyHp(e.hp, e.maxhp); Scene.hurt('enemy', true); Scene.float('Last Word! ' + dm, '#ff6bd6', 'enemy', true); GSFX('magic'); showStats(); await wait(500); return true; }
   return false;
 }
@@ -391,25 +403,25 @@ async function enemyAttack(e, p, st, src, who) {       // src = who hits (the bo
   src = src || e; who = who || 'enemy';
   await sc(Scene.attack(who));
   if (p.fward && st.rnd === 1) { Scene.float('Immune!', '#cfe8ff', 'hero'); GSFX('jump'); await wait(250); return; }      // First-Round Ward: no damage in round one
-  if (p.parry && Math.random() < p.parry) { Scene.float('Parry!', '#ffd23f', 'hero'); GSFX('jump'); await wait(250); await heroAttack(e, p, st, { mul: 1 }); return; }      // Parry: avoid the hit, counter for 100% ATK
   if (Math.random() < Math.max(0, p.dodge - (src.acc || 0))) { Scene.dodge('hero'); Scene.float('Miss!', '#9fe3ff', 'hero'); GSFX('jump');
     if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }      // dodges build Iron Resolve too
     if (p.swChance && Math.random() < p.swChance) { const h = Math.round(src.atk * (src.mul || 1) * p.swHeal); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); }      // ...and can trigger Second Wind
     if (p.shadow) {                                                                          // Shadow Step (Knife Scout): 1-4 free counter knives after every dodge
       await wait(250); Scene.float('Shadow Step!', '#c9a8ff', 'hero');
       const kn = p.shadow.lo + Math.floor(Math.random() * (p.shadow.hi - p.shadow.lo + 1));
-      for (let i = 0; i < kn && alive(e); i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul }); }
+      for (let i = 0; i < kn && alive(e); i++) { if (i) await wait(180); await heroAttack(e, p, st, { mul: p.shadow.mul, counter: true }); }
+      st.counter = true;
     }
+    if (p.parryCtr && alive(e)) { await wait(250); Scene.float('Parry!', '#ffd23f', 'hero'); await heroAttack(e, p, st, { mul: p.parryCtr, counter: true }); st.counter = true; }      // Parry: a dodge counterattacks for 50% of the attack
     await avoidTrig(e, p, st);
     return; }
   const raw = src.atk * (src.mul || 1) * ((src.fs || st).slowLeft > 0 ? 1 - (src.fs || st).slowK : 1) * rnd(.9, 1.1); const et = src.dtype || 'phys'; const rd = p.resolve ? 1 + st.resolve * p.resolve.def : 1; let dmg = reduceT(raw, p.def * rd, p.mdef * rd, et, 0) * p.dmgTaken * (1 - p.dr);      // rd = Iron Resolve stacks (% of his DEF); p.dr = Damage Reduction
-  if (!st.hitTaken && p.ironSkin) dmg *= 1 - p.ironSkin; st.hitTaken = true;
+  dmg *= 1 - (st.rnd === 1 ? p.isk1 : p.isk2);      // Iron Skin: Damage Reduction, stronger in the first round
   const blocked = Math.random() < p.block; if (blocked) dmg *= .5;                         // Block (Blade Warden special)
   if (p.lastStand && S.hp < p.maxhp * .5) dmg *= 1 - p.lastStand;                          // Last Stand
   dmg = Math.max(1, Math.round(dmg));
-  if (p.copycat && src === e && e.mul > 1) st.copy = Math.round(dmg * p.copycat);          // Copycat: remember the heavy blow
   let sh = 0; if (st.shield > 0) { sh = Math.min(st.shield, dmg); st.shield -= sh; dmg -= sh; if (st.shield <= 0) { st.divSh = false; st.wardOn = false; } Scene.heroShield(st.shield, p.maxhp); }      // Divine Shield absorbs first
-  S.hp -= dmg; st.taken += dmg; if (p.counterStance) st.counter = true; consTick('hit');
+  S.hp -= dmg; st.taken += dmg; consTick('hit');
   if (p.resolve && st.resolve < p.resolve.max) { st.resolve++; setTimeout(() => Scene.float('Resolve x' + st.resolve, '#ffb27f', 'hero'), 250); }     // Iron Resolve: +hybrid DEF per hit taken this fight (see resolveAtk)
   Scene.hurt('hero', dmg > p.maxhp * .15); Scene.float((dmg > 0 ? '-' + dmg : 'Shield') + (blocked ? ' Block' : ''), blocked ? '#9fd0ff' : DMG_COL[et], 'hero'); GSFX('hurt');
   if (S.hp > 0 && p.swChance && Math.random() < p.swChance) {                            // Second Wind: heal 40% of the raw hit (before DEF/block)
@@ -454,7 +466,7 @@ async function enemyHit(e, p, st, team, src, who) {   // one enemy hit: picks a 
 async function fight(e, planted, allyIds, opts) {   // opts (Step 3.10d-3): { keep: true } leaves a surviving team on screen for the ending cutscene; opts.out.valk = 'friend' | 'knocked' says how she ended
   ALLIES.clone.fx = hero().spr; opts = opts || {};   // allyIds = ALLIES ids that fight with you this time (plus DBG.ally from the debug menu)
   const hasC = !!(run && run.comp), ids = (allyIds || []).concat(DBG.ally ? [DBG.ally] : []).concat(stats().summons || []).filter((id, i, l) => ALLIES[id] && !(hasC && ALLIES[id].slot === 1) && l.findIndex(j => ALLIES[j].slot === ALLIES[id].slot) === i); DBG.ally = null;
-  const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: en ? b.def * d.def : d.def, mdf: en ? b.mdef * d.mdef : d.mdef, down: false }; });
+  const p = stats(), team = ids.map(id => { const d = ALLIES[id], en = d.of === 'enemy', b = e.base = e.base || { maxhp: e.maxhp, atk: e.atk, def: e.def || 0, mdef: e.mdef == null ? e.def || 0 : e.mdef }, mx = Math.round((en ? b.maxhp : p.maxhp) * d.hp); return { id, def: d, slot: d.slot, hp: mx, max: mx, atk: (en ? b.atk : p.atk) * d.atk, df: d.all ? p.def * d.all : en ? b.def * d.def : d.def, mdf: d.all ? p.mdef * d.all : en ? b.mdef * d.mdef : d.mdef, down: false }; });
   if (e.boss && !planted && S.arc === 0 && !chal && !window.NO_INTRO) { await bossIntro(e, team); planted = true; }       // Step 3.10d-2: the Boar King's intro cutscene (js/encounters.js); Skip is on screen
   const cm = run && run.comp; if (cm && cm.hp > 0) team.unshift({ id: 'meadow', def: ALLIES.meadow, slot: 1, hp: cm.hp, max: cm.max, atk: 0, df: p.def, mdf: p.mdef, down: false, comp: true, v: cm.v });
   team.forEach(a => { const lv = (p.summonLv || {})[a.id]; if (lv > 1) { const k = 1 + .2 * (lv - 1); a.hp = a.max = Math.round(a.hp * k); a.atk *= k; } });       // card allies grow with the card's level
@@ -497,7 +509,7 @@ async function fightCore(e, planted, team) {        // planted = the creature is
       if (x) { Scene.float('Extra turn!', '#ffd23f', 'hero'); await wait(300); }
       for (let h = 0; h < p.hits && alive(e); h++) {
         await heroAttack(e, p, st);
-        for (let c = 0; alive(e) && c < p.comboMax && Math.random() < p.combo; c++) { await wait(200); Scene.float('Combo!', '#7fd8ff', 'hero'); await heroAttack(e, p, st); }
+        for (let c = 0; alive(e) && c < p.comboMax && Math.random() < p.combo; c++) { await wait(200); Scene.float('Combo!', '#7fd8ff', 'hero'); await heroAttack(e, p, st); if (p.chain && alive(e) && Math.random() < p.chain) { await wait(200); Scene.float('Chain!', '#7fd8ff', 'hero'); await heroAttack(e, p, st, { mul: .5 }); } }
         if (h < p.hits - 1) await wait(220);
       }
     }
@@ -557,20 +569,22 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   if (S.hp <= 0) { Scene.removeMinions(); return false; }
   // win
   Scene.killEnemy(); GSFX('coin');
-  const grp = [e].concat(mins.filter(m => m.group)), xp = grp.reduce((s, u) => s + u.xp, 0), coins = Math.max(1, Math.round(grp.reduce((s, u) => s + u.coin, 0) * T.COIN_MUL * p.coinMul * rnd(.8, 1.2))), junk = e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0;
+  const grp = [e].concat(mins.filter(m => m.group)), bn = e.boss || e.elite ? 1 + p.bounty : 1, xp = Math.round(grp.reduce((s, u) => s + u.xp, 0) * p.xpMul), coins = Math.max(1, Math.round(grp.reduce((s, u) => s + u.coin, 0) * T.COIN_MUL * p.coinMul * bn * rnd(.8, 1.2))), j0 = (e.boss ? 6 : Math.random() < p.junkChance ? 1 + (Math.random() < .3 ? 1 : 0) : 0) * bn, junk = Math.floor(j0) + (Math.random() < j0 % 1 ? 1 : 0);      // Quick Study: EXP; Bounty Hunter: Elites and bosses pay more coins and scrap
   gain(coins, junk); Scene.float('+' + coins, '#ffd23f', 'enemy');
-  run.wins = (run.wins || 0) + 1; consTick('fight');                               // Veteran counts these
+  run.wins = (run.wins || 0) + 1; if (run.cards.veteran) run.vetWins = (run.vetWins || 0) + 1; consTick('fight');                               // Veteran counts these
   if (p.killHeal) heal(p.maxhp * p.killHeal, p);
   { const c = team.find(a => a.comp); if (c) { if (c.down) log('Your companion has fallen and cannot get up.', 'warn'); else { if (c.v === 0) { const h = Math.round(p.maxhp * .05); heal(h, p); Scene.float('+' + h, '#7be07b', 'hero'); } log(`Companion: ${Math.ceil(c.hp)}/${c.max} HP.`, 'muted'); } } }
   run.effects = run.effects.filter(x => --x.fights > 0);       // temporary buffs/nerfs count down per fight
   log(`You defeated ${e.name}${grp.length > 1 ? ' and ' + (grp.length - 1) + ' more' : ''}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
+  if (p.fruitluck && Math.random() < p.fruitluck) log("Forager's Luck: " + findFood(1), 'good');      // Forager's Luck
   showStats(); await wait(700);
   if (!e.boss) await gainXp(xp);
   if (!e.boss && p.freePick && Math.random() < p.freePick) { log("Fortune's Favourite: a free card pick!", 'good'); await chooseCard(); }                                  // bosses give no EXP / skill pick (the run resets after them)
   if (S.hp < stats().maxhp * .3) log('Your HP is low. Resting would heal you.', 'warn');
   return true;
 }
-function gain(c, j) { run.coins += c; run.junk += j; S.coins += c; S.junk += j; }   // loot is banked right away, so losing keeps it
+const junkRoll = n => { const x = n * stats().junkMul; return Math.floor(x) + (Math.random() < x % 1 ? 1 : 0); };      // Scavenger: +30% scrap, the fraction is a chance
+function gain(c, j) { j = junkRoll(j); run.coins += c; run.junk += j; S.coins += c; S.junk += j; }   // loot is banked right away, so losing keeps it
 
 // ---------- EXP + card picks ----------
 async function gainXp(x) {
@@ -599,8 +613,8 @@ function consTick(on) { if (!run) return; for (const id in run.cards) { const c 
 const slotFull = s => slotCards(s).length >= slotMax(s);
 const upGain = (u, c) => Math.min((UP_TABLE[u] || {})[c.r] || 0, c.max - owned(c.id));
 const upTargets = u => CARDS_ALL.filter(c => c.slot !== 'mythic' && !c.cons && owned(c.id) > 0 && upGain(u, c) > 0);
-const ALLY_CARDS = ['stray', 'squire', 'clone'];       // cards that add an ally to summon slot 1: hidden while the Companion holds it (hero + 2 allies at most)
-const cardOk = c => !owned(c.id) && !(run.spent || {})[c.id] && !(c.id === 'slotscroll' && !scrollFree().length) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
+const ALLY_CARDS = ['stray', 'clone'];       // cards that add an ally to summon slot 1: hidden while the Companion holds it (hero + 2 allies at most)
+const cardOk = c => !owned(c.id) && !(run.spent || {})[c.id] && !(c.id === 'slotscroll' && !scrollFree().length) && !(run && run.comp && ALLY_CARDS.includes(c.id)) && !(c.id === 'finaldest' && run.day >= daysInArc()) && (c.id !== 'counter' || HERO_KEY[S.hero] === 'scout' || owned('parry')) && (c.live || OFFER_INACTIVE) && (!c.hero || c.hero === (HERO_KEY[S.hero] || S.hero));
 const slotBar = () => ['skill', 'unique', 'stat', 'mythic'].map(s => `${TYPE_NAME[s]} ${slotCards(s).length}/${slotMax(s)}`).join(' · ');
 const skipCoins = () => Math.round(6 * (1 + .5 * S.arc));                        // [placeholder] Skip reward
 function wpick(list, w) {                                                         // weighted pick, removes the item from list
@@ -645,6 +659,10 @@ const CICON = {
   upgrade: '<svg viewBox="0 0 20 20"><path d="M10 2l7 8h-4v8H7v-8H3z"/></svg>',
   mythic: '<svg viewBox="0 0 20 20"><path d="M10 1l2.6 6 6.4.6-4.9 4.3 1.5 6.3L10 15l-5.6 3.2 1.5-6.3L1 7.6 7.4 7z"/></svg>',
 };
+// ---- card strip: one text strip fixed at the bottom of the screen; tap it to close (Card Book, Your cards, upgrade / replace screens)
+function tipShow(ov, html) { const t = $('tipStrip'); t.innerHTML = html + '<small>Tap here to close</small>'; t.scrollTop = 0; t.classList.add('on'); ov.classList.add('tipOn'); }
+function tipHide() { $('tipStrip').classList.remove('on'); document.querySelectorAll('.ov.tipOn').forEach(o => o.classList.remove('tipOn')); document.querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); }
+$('tipStrip').onclick = tipHide;
 const ROMAN = ['', 'I', 'II', 'III', 'IV'];
 // Card text with the level highlight (C2): numbers that change between levels are highlighted like an upgrading stat; c.at = one text per level. from > 0 shows "old → new" for those numbers.
 const NUM_RE = /\d+(?:\.\d+)?%?/g;
@@ -662,9 +680,9 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
   const mythic = !!opts.mythic, offer = opts.legUp ? [{ id: 'up_legendary', n: 'Upgrade', r: 'legendary', type: 'upgrade' }] : buildOffer(mythic);       // opts.legUp = a Boss Challenge pick: Legendary Upgrade only if (!offer.length) return Promise.resolve();
   $('cardOv').classList.toggle('mythic', mythic); $('cardOv').classList.add('on'); SFX('open_001');
   return new Promise(res => {
-    const done = () => { $('cardOv').classList.remove('on'); showStats(); drawTrack(); save(); res(); };
+    const done = () => { tipHide(); $('cardOv').classList.remove('on'); showStats(); drawTrack(); save(); res(); };
     const useScroll = () => {         // Slot Scroll: pick a type, +1 slot, the card is never stored
-      const f = scrollFree(); $('cardSub').textContent = 'Which type gets a new slot?'; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
+      const f = scrollFree(); $('cardGo').style.display = 'none'; $('cardList').className = ''; $('cardSub').textContent = 'Which type gets a new slot?'; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
       $('cardList').innerHTML = f.map((t, i) => `<button class="card" data-i="${i}" style="--rc:${RARITY.legendary.color}"><span class="cic">${CICON[t]}</span><span class="ctx"><b>${TYPE_NAME[t]} slot</b><span>${slotCards(t).length}/${slotMax(t)} now</span></span></button>`).join('');
       listen(i => { const t = f[i]; (run.slots = run.slots || {})[t] = 1; GSFX('select'); log(`Slot Scroll: +1 ${TYPE_NAME[t]} slot.`, 'good'); done(); });
     };
@@ -673,15 +691,23 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
     const showOffer = () => {
       $('cardSub').textContent = mythic ? 'The altar grants a gift. Choose one.' : 'Level ' + run.lv + '! Pick a card.';
       $('cardSlots').textContent = slotBar();
+      tipHide(); $('cardGo').style.display = 'none'; $('cardList').className = '';
       $('cardList').innerHTML = offer.map((c, i) => cardBtn(c, i, c.type === 'upgrade' ? '' : c.instant ? 'use' : slotFull(c.slot) ? 'swap' : c.max > 1 ? 'Lv 1/' + c.max : '')).join('');
       $('cardBack').style.display = 'none';
       $('cardSkip').style.display = mythic ? 'none' : ''; $('cardSkip').textContent = `Skip (+${skipCoins()} coins)`;
       $('cardSkip').onclick = () => { gain(skipCoins(), 0); GSFX('coin'); log(`You skip the pick. +${skipCoins()} coins.`, 'muted'); done(); };
       listen(i => { const c = offer[i]; c.type === 'upgrade' ? showTargets(c) : c.instant ? useScroll() : slotFull(c.slot) ? showSwap(c) : learn(c); });
     };
-    const sub = (txt, list, tags, fn, ups) => {          // second screen (choose an upgrade target / a card to replace) with a Back button
-      $('cardSub').textContent = txt; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = showOffer;
-      $('cardList').innerHTML = list.map((c, i) => cardBtn(c, i, tags[i], ups ? owned(c.id) + upGain(ups, c) : owned(c.id) || 1, ups ? owned(c.id) : 0)).join(''); listen(i => fn(list[i]));
+    const sub = (txt, list, tags, fn, ups, extra) => {          // second screen (choose an upgrade target / a card to replace): tiles like Your cards, tap = select + strip, then the button
+      tipHide(); $('cardSub').textContent = txt; $('cardSkip').style.display = 'none'; $('cardBack').style.display = ''; $('cardBack').onclick = () => { tipHide(); showOffer(); }; $('cardGo').style.display = ''; $('cardGo').disabled = true; $('cardGo').textContent = ups ? 'Upgrade' : 'Replace';
+      const tn = c => TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]; let h = '', last = '', sel = -1;
+      list.forEach((c, i) => { if (c.slot !== last) { last = c.slot; h += `<h4>${tn(c)}</h4>`; } h += `<button class="ccard" data-i="${i}" style="--rc:${RARITY[c.r].color}"><b>${c.n}</b><i>${RARITY[c.r].name} · ${tags[i]}</i></button>`; });
+      $('cardList').className = 'grid'; $('cardList').innerHTML = h;
+      $('cardList').querySelectorAll('.ccard').forEach(b => b.onclick = () => {
+        sel = +b.dataset.i; $('cardList').querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); $('cardGo').disabled = false; const c = list[sel];
+        tipShow($('cardOv'), `<b>${c.n}</b> · ${RARITY[c.r].name} ${tn(c)}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${cardTxt(c, ups ? owned(c.id) + upGain(ups, c) : owned(c.id) || 1, ups ? owned(c.id) : 0)}${extra ? `<br><br><b>Replace with:</b> ${extra}` : ''}`);
+      });
+      $('cardGo').onclick = () => { if (sel >= 0) { tipHide(); fn(list[sel]); } };
     };
     const showTargets = u => {
       const t = upTargets(u.r);
@@ -694,7 +720,7 @@ function chooseCard(opts = {}) {                 // level-up offer (3 cards, may
       sub(`${TYPE_NAME[n.slot === 'mythic' ? 'mythic' : n.type]} slots are full. Replace one with ${n.n}:`, old, old.map(c => 'Lv ' + owned(c.id)), async c => {
         if (RANK[c.r] >= 2 && !S.noSwapWarn && !await ask('Replace ' + c.n + '?', `${RARITY[c.r].name} card, level ${owned(c.id)}. It is lost for the rest of this run.`, 'Replace')) return;
         delete run.cards[c.id]; log(c.n + ' replaced.', 'warn'); learn(n);
-      });
+      }, 0, `<b>${n.n}</b> · ${RARITY[n.r].name}<br>${cardTxt(n, 1)}`);
     };
     if (opts.legUp) { showTargets(offer[0]); $('cardSub').textContent = `Legendary Upgrade ${opts.n || 1}/3: pick a card`; $('cardBack').style.display = 'none'; } else showOffer();
   });
@@ -704,7 +730,7 @@ const bySlotRank = (a, b) => RANK[b.r] - RANK[a.r] || a.n.localeCompare(b.n);
 const cardTip = c => `<b>${c.n}</b> · ${RARITY[c.r].name} ${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}${c.max > 1 ? ` · level ${owned(c.id)}/${c.max}` : ''}<br>${cardTxt(c, owned(c.id) || 1)}${c.at && owned(c.id) && owned(c.id) < c.max ? `<br>Next level: ${cardTxt(c, owned(c.id) + 1)}` : ''}`;
 function updateCardsBtn() { $('cardsN').textContent = run ? CARDS_ALL.filter(c => owned(c.id)).length : 0; }
 function renderCards() {
-  const cols = $('cardsCols'), my = $('cardsMyth'); $('cardsInfo').textContent = 'Tap a card to read it.';
+  const cols = $('cardsCols'), my = $('cardsMyth'); tipHide();
   if (!run) { cols.innerHTML = ''; my.innerHTML = ''; $('cardsNote').textContent = 'Start a run to collect cards. They only last for one run.'; return; }
   $('cardsNote').textContent = 'Cards last for this run only.';
   const tile = (c, extra) => `<button class="ccard${extra ? ' extra' : ''}" data-id="${c.id}" style="--rc:${RARITY[c.r].color}"><b>${c.n}</b><i>${RARITY[c.r].name}${c.max > 1 ? ' · ' + ROMAN[owned(c.id)] : ''}</i><i class="tl">${TYPE_NAME[c.slot === 'mythic' ? 'mythic' : c.type]}</i></button>`;
@@ -714,26 +740,26 @@ function renderCards() {
   }).join('');
   my.innerHTML = slotCards('mythic').map(c => tile(c)).join('');
   $('cardsOv').querySelectorAll('.ccard').forEach(b => b.onclick = () => {
-    $('cardsOv').querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); $('cardsInfo').innerHTML = cardTip(CARD_BY_ID[b.dataset.id]);
+    $('cardsOv').querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); tipShow($('cardsOv'), cardTip(CARD_BY_ID[b.dataset.id]));
   });
 }
 $('cardsBtn').onclick = () => { renderCards(); $('cardsOv').classList.add('on'); SFX('open_001'); };      // a window like the backpack: the run is not paused
-$('cardsClose').onclick = () => { $('cardsOv').classList.remove('on'); SFX('close_001'); };
+$('cardsClose').onclick = () => { tipHide(); $('cardsOv').classList.remove('on'); SFX('close_001'); };
 
 // ---- Card Book (C2): every card; an entry unlocks once you used the card in an adventure (S.book)
 function renderBook() {
   const ord = { stat: 0, unique: 1, skill: 2, mythic: 3 }, tl = t => ({ stat: 'Stat', unique: 'Unique', skill: 'Skill', mythic: 'Mythic' })[t];
   const all = CARDS_ALL.slice().sort((x, y) => ord[x.slot] - ord[y.slot] || RANK[x.r] - RANK[y.r] || x.n.localeCompare(y.n)); let last = '', h = '';
   for (const c of all) { if (c.slot !== last) { last = c.slot; h += `<h4>${tl(c.slot)}</h4>`; } const on = S.book[c.id]; h += `<button class="ccard${on ? '' : ' lock'}" data-id="${c.id}" style="--rc:${RARITY[c.r].color}"><b>${on ? c.n : '???'}</b><i>${RARITY[c.r].name}</i></button>`; }
-  $('bookList').innerHTML = h; $('bookN').textContent = all.filter(c => S.book[c.id]).length + '/' + all.length; $('bookInfo').textContent = 'Tap a card to read it.';
+  $('bookList').innerHTML = h; $('bookN').textContent = all.filter(c => S.book[c.id]).length + '/' + all.length; tipHide();
   $('bookList').querySelectorAll('.ccard').forEach(b => b.onclick = () => {
     $('bookList').querySelectorAll('.ccard.sel').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); const c = CARD_BY_ID[b.dataset.id];
-    $('bookInfo').innerHTML = S.book[c.id] ? `<b>${c.n}</b> · ${RARITY[c.r].name} ${tl(c.slot)}${c.max > 1 ? ` · ${c.max} levels` : ''}${c.hero ? ` · ${c.hero} only` : ''}<br>${c.at ? c.at.map((x, i) => `${c.at.length > 1 ? 'Level ' + (i + 1) + ': ' : ''}${cardTxt(c, i + 1)}`).join('<br>') : cardTxt(c, 1)}` : 'Not found yet. Use this card in an adventure to unlock it.';
+    tipShow($('bookOv'), S.book[c.id] ? `<b>${c.n}</b> · ${RARITY[c.r].name} ${tl(c.slot)}${c.max > 1 ? ` · ${c.max} levels` : ''}${c.hero ? ` · ${c.hero} only` : ''}<br>${c.at ? c.at.map((x, i) => `${c.at.length > 1 ? 'Level ' + (i + 1) + ': ' : ''}${cardTxt(c, i + 1)}`).join('<br>') : cardTxt(c, 1)}` : 'Not found yet. Use this card in an adventure to unlock it.');
   });
 }
 $('mBook').onclick = () => { menuClose(); renderBook(); $('bookOv').classList.add('on'); SFX('open_001'); };
-$('bookOv').onclick = e => { if (e.target === $('bookOv')) $('bookOv').classList.remove('on'); };
-$('bookClose').onclick = () => { $('bookOv').classList.remove('on'); SFX('close_001'); };
+$('bookOv').onclick = e => { if (e.target === $('bookOv')) { tipHide(); $('bookOv').classList.remove('on'); } };
+$('bookClose').onclick = () => { tipHide(); $('bookOv').classList.remove('on'); SFX('close_001'); };
 
 // ---------- events ----------
 const TRAVELERS = [
@@ -867,20 +893,30 @@ async function startOrContinue() {
   if (visiting) Scene.clearEnemy();                        // a camp visitor is sent off when you get back on the road
   setMode('run'); SFX('open_001');
 }
+function newDay() {         // Fresh Start: heal at the start of every day
+  const q = stats(); if (!q.dawn || S.hp <= 0) return;
+  const h = Math.round(q.maxhp * q.dawn); heal(h, q); Scene.float('+' + h, '#7be07b', 'hero'); log(`Fresh Start: +${h} HP.`, 'good'); showStats();
+}
 async function nextStep() {
   if (mode !== 'run' || busy || paused || !run) return;
   setBusy(true); SFX('select_001');
   try {
     const p = stats();
-    if (S.hunger > 0) S.hunger = Math.max(0, S.hunger - T.HUNGER_STEP * p.hungerMul);
+    run.steps = (run.steps || 0) + 1;
+    if (p.wayfarer && run.steps % p.wayfarer === 0) { log("Wayfarer's Rhythm: this step costs no hunger.", 'good'); Scene.float('Free step', '#7be07b', 'hero'); }      // Wayfarer's Rhythm
+    else if (S.hunger > 0) S.hunger = Math.max(0, S.hunger - T.HUNGER_STEP * p.hungerMul);
     else { const l = Math.max(1, Math.round(p.maxhp * T.STARVE_HP)); S.hp = Math.max(1, S.hp - l); log('Starving... -' + l + ' HP.', 'warn'); Scene.float('-' + l, '#ff6b6b', 'hero'); }
     if (run.comp && run.comp.hp > 0) run.comp.hp = Math.min(run.comp.max, run.comp.hp + run.comp.max * .002);       // Companion: +0.2% max HP per step
     showStats(); Scene.setWalking(true); await wait(700);
     const n = run.plan[run.node];
     if (!await resolve(n)) return await lose();          // `await`, so the finally below does not restart walking while the death message is open
     if (n.real === 'boss') return await arcCleared();
-    run.node++;
-    if (run.node >= T.NODES_PER_DAY) { run.day++; run.node = 0; planDay(); log('Day ' + run.day + ' begins.', 'muted'); }
+    if (owned('finaldest') && run.day < daysInArc()) { run.day = daysInArc(); run.node = 0; planDay(); consume('finaldest', 'used'); log(`Final Destination: you skip ahead. Day ${run.day} begins, the last day of this road.`, 'good'); newDay(); }      // Final Destination: the first adventure of the final day
+    else {
+      if (owned('finaldest')) consume('finaldest', 'already on the last day');
+      run.node++;
+      if (run.node >= T.NODES_PER_DAY) { run.day++; run.node = 0; planDay(); log('Day ' + run.day + ' begins.', 'muted'); newDay(); }
+    }
     drawTrack(); Scene.setWalking(true); save();
     if (S.hunger <= 0 && !run.starveOk) { log('Too hungry to go on. You stop to rest.', 'warn'); setBusy(false); rest(); }       // rest() sends a creature you just talked to on its way
   } catch (e) { if (e !== 'abort') throw e; }
@@ -889,7 +925,7 @@ async function nextStep() {
 function rest() { if (mode !== 'run' || busy) return; Scene.dismissNpc(); log('You stop to rest.', 'muted'); run.starveOk = false; { const c = stats().campfire; run.effects = run.effects.filter(x => x.tag !== 'campfire'); if (c) { run.effects.push({ stat: 'atk', mult: 1 + .15 * c, fights: 1, tag: 'campfire' }); log('Campfire Tales: +' + 15 * c + '% ATK for the next fight.', 'good'); } } setMode('rest'); save(); SFX('close_001'); }
 async function lose() {
   const d = run.day, lv = run.lv; GSFX('hurt'); Scene.heroDie(); log('You fell...', 'warn');
-  run = S.run = null; S.hp = stats().maxhp;                 // for now a defeat brings HP back to full
+  bookSync(); run = S.run = null; S.hp = stats().maxhp;                 // for now a defeat brings HP back to full
   let lost = 0; S.bag.forEach(s => { for (let i = s.n; i > 0; i--) if (Math.random() < T.LOSE_FOOD) { s.n--; lost++; } }); S.bag = S.bag.filter(s => s.n > 0); renderBag();
   save(); await new Promise(r => setTimeout(r, 1000));
   await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and scrap you found are kept.` + (lost ? `<br>${lost} fruit fell out of your backpack.` : ''), 'Back to Day 1');
@@ -932,7 +968,7 @@ $('arcPanel').addEventListener('change', ev => { const r = ev.target.closest('[d
 document.querySelector('.tab[data-p="skills"]').addEventListener('click', renderArcSkills); renderArcSkills();
 async function arcCleared() {
   const name = stage(S.arc).name; GSFX('magic'); log(name + ' cleared!', 'good');
-  run = S.run = null; S.arc++; save();
+  bookSync(); run = S.run = null; S.arc++; save();
   await message('Arc cleared!', `You beat ${name}!<br>` + (S.arc === 1 ? 'The Boar King is gone. The farms along Meadow Road are safe at last.<br>' : '') + `Next: ${stage(S.arc).name}.`, 'Continue');
   Scene.clearEnemy(); setMode('idle');
   if (S.arc === 1 && !S.asks.own.length) await arcPick();       // the first Arc 1 clear: choose a permanent arc skill
@@ -998,7 +1034,7 @@ async function bossChallenge() {
   }
   if (ok && reward) await arcPick();
 }
-$('mChal').onclick = () => { menuClose(); bossChallenge(); };
+$('mChal').onclick = () => { menuClose(); if (run) return message('Boss Challenge', 'Finish or abandon your run first.'); if (S.arc < 1) return message('Boss Challenge', 'Clear Arc 1 to unlock it.'); bossChallenge(); };
 
 // ---------- resting (in the app and while it is closed) ----------
 // each event: f(run) applies it and returns { t: log text, fl/col: floating text over the hero, say: override of the visitor's line }; vis = a creature walks up to the camp and says it
@@ -1094,7 +1130,7 @@ function renderLoot() {
 function lootAct(kind) {                     // 'sell' | 'scrap' | 'drop' on the selected stack (one item or the whole stack)
   const s = S.loot[lootSel]; if (!s) return; const f = LOOT[s.id], n = lootAll ? s.n : 1;
   if (kind === 'sell' && f.kind === 'junk') { S.coins += f.coins * n; Scene.float('+' + f.coins * n + ' coins', '#ffd34e', 'hero'); GSFX('coin'); }
-  else if (kind === 'scrap' && f.kind === 'junk') { S.junk += f.scrap * n; GSFX('magic'); }
+  else if (kind === 'scrap' && f.kind === 'junk') { S.junk += junkRoll(f.scrap * n); GSFX('magic'); }
   else if (kind !== 'drop') return;
   s.n -= n; if (s.n <= 0) { S.loot.splice(lootSel, 1); lootSel = -1; }
   showStats(); renderLoot(); save();
@@ -1119,9 +1155,10 @@ function renderBag() {
 }
 function eatSel() {
   const s = S.bag[bagSel]; if (!s || S.hunger >= 100) return; const f = FOODS[s.id];
-  S.hunger = Math.min(100, S.hunger + f.hunger); if (--s.n <= 0) { S.bag.splice(bagSel, 1); bagSel = -1; }
-  GSFX('magic'); Scene.float('+' + f.hunger + ' hunger', '#7be07b', 'hero'); if (run) log(`You eat a ${f.name}. +${f.hunger} hunger.`, 'good');
-  if (run) { const p = stats(); if (p.glutton) { heal(p.maxhp * .1 * p.glutton, p); run.effects.push({ stat: 'atk', mult: 1 + .15 * p.glutton, fights: 2 }); log('Glutton: +' + 10 * p.glutton + '% HP and +' + 15 * p.glutton + '% ATK for 2 fights.', 'good'); } }       // Glutton
+  const hg = Math.round(f.hunger * (1 + (run ? stats().feast : 0)));       // Second Helping: more hunger from fruit
+  S.hunger = Math.min(100, S.hunger + hg); if (--s.n <= 0) { S.bag.splice(bagSel, 1); bagSel = -1; }
+  GSFX('magic'); Scene.float('+' + hg + ' hunger', '#7be07b', 'hero'); if (run) log(`You eat a ${f.name}. +${hg} hunger.`, 'good');
+  if (run) { const p = stats(); if (p.glutton) { heal((p.maxhp - S.hp) * .05 * p.glutton, p); run.effects.push({ stat: 'atk', mult: 1 + .15 * p.glutton, fights: 2 }); log('Glutton: heals ' + 5 * p.glutton + '% of your lost HP and +' + 15 * p.glutton + '% ATK for 2 fights.', 'good'); } }       // Glutton
   showStats(); renderBag(); save();
 }
 $('bagOv').onclick = e => { if (e.target === $('bagOv')) $('bagOv').classList.remove('on'); };   // just a window: the run is not paused, but CONTINUE is covered
@@ -1139,7 +1176,7 @@ $('resume').onclick = () => setPause(false);
 $('abandon').onclick = async () => {
   if (!await ask('Abandon run?', 'Your hero goes back to Day 1.', 'Yes')) return;
   if (!await ask('Are you sure?', 'Your run level and skills will be lost. Coins, scrap and equipment are kept.', 'Abandon')) return;
-  run = S.run = null; save(); paused = false; Scene.setPaused(false); $('pauseOv').classList.remove('on'); closeTalk(); Scene.clearEnemy(); setBusy(false); setMode('idle');
+  bookSync(); run = S.run = null; save(); paused = false; Scene.setPaused(false); $('pauseOv').classList.remove('on'); closeTalk(); Scene.clearEnemy(); setBusy(false); setMode('idle');
 };
 
 // ---------- hero select (Equip tab: < and > swap the hero between runs) ----------
@@ -1382,10 +1419,12 @@ $('cv').addEventListener('click', e => {         // tap the enemy (right) or you
   if (x > .5) { if (curFoe) openStats(vs.length - 1); } else openStats(x < .2 && vs.length > (curFoe ? 2 : 1) ? 1 : 0);
 });
 const menuClose = () => $('menuDd').classList.remove('on');
-$('menuBtn').onclick = e => { e.stopPropagation(); $('mChal').style.display = S.arc >= 1 && !run ? '' : 'none'; $('menuDd').classList.toggle('on'); SFX('click_001'); };
+$('menuBtn').onclick = e => { e.stopPropagation(); $('mChal').classList.toggle('off', S.arc < 1 || !!run); $('menuDd').classList.toggle('on'); SFX('click_001'); };
 document.addEventListener('click', e => { if (!e.target.closest('#menuDd, #menuBtn')) menuClose(); });
 $('mBag').onclick = () => { menuClose(); bagSel = -1; renderBag(); $('bagOv').classList.add('on'); SFX('open_001'); };      // just a window: the run is not paused, but CONTINUE is covered
 $('mGlo').onclick = () => { menuClose(); openGlossary(); };
+$('mLog').onclick = () => { menuClose(); $('logList').innerHTML = CHANGELOG.map(r => `<div class="clog"><b>${r.v}</b><ul>${r.lines.map(l => `<li>${l}</li>`).join('')}</ul></div>`).join(''); $('logOv').classList.add('on'); SFX('open_001'); };
+$('logClose').onclick = () => { $('logOv').classList.remove('on'); SFX('click_001'); };
 $('mSet').onclick = () => { menuClose(); $('setOv').classList.add('on'); SFX('open_001'); };
 $('mStat').onclick = () => { menuClose(); openStats(0); };
 $('setClose').onclick = () => { $('setOv').classList.remove('on'); SFX('close_001'); };

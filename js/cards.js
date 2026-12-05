@@ -15,16 +15,16 @@ const CARD_POOL = [
   { id:'lucky',   n:'Lucky Pouch',    r:'common', kind:'adventure', max:3, d:'+15% coins',       f:p => p.coinMul *= 1.15 },
   // rare: simple effects
   { id:'snack',   n:'Victory Snack',  r:'rare', kind:'trigger', max:3, d:'Heal 6% max HP after each win', f:p => p.killHeal += .06 },
-  { id:'scrap',   n:'Scavenger',      r:'rare', kind:'adventure', max:2, d:'+30% chance of scrap from fights', f:p => p.junkChance += .3 },
+  { id:'scrap',   n:'Scavenger',      r:'rare', kind:'adventure', max:1, d:'+30% scrap from every source', f:p => p.junkMul *= 1.3 },
   // epic: conditions
   { id:'triple',  n:'Third Strike',   r:'epic', kind:'trigger', max:2, d:'Every 3rd attack deals +100% damage', f:p => p.triple += 1 },
-  { id:'iron',    n:'Iron Skin',      r:'epic', kind:'trigger', max:2, d:'First hit you take each fight: -50%, and all damage you take -15%', f:p => { p.ironSkin += .5; stackDR(p, .15); } },
+  { id:'iron',    n:'Iron Skin',      r:'epic', kind:'trigger', max:2, d:'Damage Reduction: 50% in the first round, 20% for the rest of the fight', at:['Damage Reduction: 50% in the first round, 20% for the rest of the fight', 'Damage Reduction: 75% in the first round, 36% for the rest of the fight'], f:p => { p.isk1 = 1 - (1 - (p.isk1 || 0)) * .5; p.isk2 = 1 - (1 - (p.isk2 || 0)) * .8; } },
   { id:'thorns',  n:'Thorns',         r:'epic', kind:'trigger', max:2, d:'Reflect 40% of damage taken', at:['Reflect 40% of damage taken', 'Reflect 80% of damage taken'],    f:p => p.thorns += .4 },
   { id:'scout',   n:'Scout',          r:'epic', kind:'adventure', max:1, d:'Reveal what ? encounters are', f:p => p.scout = true },
   // legendary: build makers
   { id:'berserk', n:'Berserk',        r:'legendary', kind:'trigger', max:2, d:'+80% ATK while below 50% HP', f:p => p.berserk += .8 },
   { id:'fort',    n:'Fortify',        r:'legendary', kind:'stat',    max:2, d:'+50% hybrid DEF and +30% max HP',  f:p => { p.def *= 1.5; p.maxhp *= 1.3; } },
-  { id:'chain',   n:'Chain Combo',    r:'legendary', kind:'trigger', max:2, d:'Combos can chain 1 more time, +30% combo', f:p => { p.comboMax += 1; p.combo += .3; } },
+  { id:'chain',   n:'Chain Combo',    r:'legendary', kind:'trigger', max:2, d:'A combo hit has a 30% chance to hit once more, for 50% damage', at:['A combo hit has a 30% chance to hit once more, for 50% damage', 'A combo hit has a 60% chance to hit once more, for 50% damage'], f:p => { p.chain = (p.chain || 0) + .3; } },
   // mythic: rule changers with a trade-off (once per run)
   { id:'twin',    n:'Twin Blades',    r:'mythic', kind:'mythic', max:1, d:'Attack twice every turn, but take 10% more damage', f:p => { p.hits = 2; p.dmgTaken *= 1.1; } },
   { id:'glass',   n:'Glass Cannon',   r:'mythic', kind:'mythic', max:1, d:'+140% ATK, but -30% max HP',             f:p => { p.atk *= 2.4; p.maxhp *= .7; } },
@@ -37,8 +37,9 @@ const CARD_POOL = [
 const stackDodge = (p, x) => { p.dodge = 1 - (1 - (p.dodge || 0)) * (1 - x); }, stackPen = (p, k, x) => { p[k] = 1 - (1 - (p[k] || 0)) * (1 - x); };
 const stackDR = (p, x) => { p.dr = 1 - (1 - (p.dr || 0)) * (1 - x); }, stackRes = (p, x) => { p.resil = 1 - (1 - (p.resil || 0)) * (1 - x); };
 const HERO_BASE = { spd:100, threat:1.5, guard:0, maxhp:120, atk:15, def:5, mdef:5, atype:'phys', crit:.05, critDmg:2.0, chpen:0, combo:0, comboMax:1, ppen:0, mpen:0, acc:0, mp:0, vamp:0, resil:0, dr:0, steal:0, killHeal:0, dodge:0, thorns:0, triple:0,
-  ironSkin:0, berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.5, hits:1, dmgTaken:1, coinMul:1, junkChance:.25, hungerMul:1, scout:false,
-  fresh:0, counterStance:0, momentum:0, execute:0, parry:0, overdrive:0, drain:0 };   // Step 4 prep: unique-card hooks (0 = off)
+  berserk:0, opening:0, block:0, lastStand:0, swChance:0, swHeal:.5, hits:1, dmgTaken:1, coinMul:1, junkMul:1, chain:0, deadEye:0, parryCtr:0, counterBoost:0, isk1:0, isk2:0, hungerMul:1, scout:false,
+  fresh:0, counterStance:0, momentum:0, execute:0, parry:0, overdrive:0, drain:0,
+  xpMul:1, feast:0, bounty:0, dawn:0, wayfarer:0, fruitluck:0 };   // Step 4 prep: unique-card hooks (0 = off)
 
 // ===== Step 4 prep: FIRST SET of new cards (NOT in CARD_POOL, so the game does not offer them yet; the sim measures them) =====
 // Skills: p.sk = {id: level}; SKILLS[id] says how each one fires. trig: {atk:N} every Nth attack | {cd:N} every N rounds | {crit:1} on a crit.
@@ -52,15 +53,30 @@ const SKILLS = {
   meteor:   { n:'Meteor',         r:'epic',      trig:{cd:5},  mul:1.6, stun:1,    fx:'fire/meteor',            d:'Every 5 rounds: 160% ATK fire, the enemy loses its next turn' },
   drain:    { n:'Soul Drain',     r:'epic',      trig:{crit:1}, mul:.5, drain:1,   fx:'shadow/soul-drain',      d:'On a crit: shadow for 50% ATK, healing what it deals' },
   barrage:  { n:'Arcane Barrage', r:'legendary', trig:{atk:2}, mul:.34, times:4,   fx:'arcane/arcane-missiles', d:'Every 2nd attack: 4 missiles for 34% ATK each' },
+  wisp:     { n:'Wisp',           r:'common',    trig:{round:1}, mul:.12,       fx:'arcane/arcane-missiles', d:'Every round start: arcane for 12% ATK' },
+  rockfall: { n:'Rockfall',       r:'common',    trig:{fight:1}, mul:1,         fx:'earth/rockfall',         d:'Once per fight, in the first round: earth for 100% ATK' },
+  siphon:   { n:'Siphon',         r:'common',    trig:{cd:4},  mul:.4, drain:1,  fx:'shadow/soul-drain',      d:'Every 4 rounds: shadow for 40% ATK, healing what it deals' },
+  thunderclap:{ n:'Thunderclap',  r:'rare',      trig:{crit:1}, mul:1.2,         fx:'lightning/zap-hit',      d:'On a crit: lightning for 120% ATK' },
+  ashwave:  { n:'Ashen Wave',     r:'rare',      trig:{fight:1}, mul:1.5, dot:{pct:.015, n:3}, fx:'fire/fire-ring', d:'Once per fight, in the first round: fire for 150% ATK, then burns for 1.5% of its max HP per round (3 rounds, stacks up to 5)' },
+  lastspark:{ n:'Last Spark',     r:'rare',      trig:{low:.5}, mul:1.5, heal:.08, fx:'holy/heal',            d:'Once per fight, below 50% HP: light for 150% ATK, healing 8% of your max HP' },
   starfall: { n:'Starfall',       r:'mythic',    trig:{cd:3},  mul:7, ign:.5, max:1, fx:'arcane/star-fall',      d:'Every 3 rounds: 700% ATK, ignores half of MDEF. -15% max HP', extra:p => { p.maxhp *= .85; } },
 };
 const CARD_NEW = Object.entries(SKILLS).map(([id, s]) => ({ id, n:s.n, r:s.r, kind:'skill', max:s.max || 3, d:s.d,
   f:p => { p.sk = p.sk || {}; p.sk[id] = (p.sk[id] || 0) + 1; if (s.extra) s.extra(p); } })).concat([
-  { id:'fresh',   n:'Fresh Legs',     r:'epic',    kind:'stat', max:3, d:'+40% ATK for the first 2 rounds of a fight',      f:p => p.fresh += .4 },
-  { id:'counter', n:'Counter Stance', r:'epic',      kind:'stat', max:3, d:'After you take a hit, your next attack deals +30% and ignores half of the enemy DEF', needs:['per-attack pierce (the sim measures only the +30% part)'], f:p => p.counterStance += .3 },
+  { id:'fresh',   n:'Fresh Legs',     r:'epic',    kind:'stat', max:3, d:'+50% ATK in the first round of a fight', at:['+50% ATK in the first round of a fight', '+75% ATK in the first round of a fight', '+100% ATK in the first round of a fight'], fl:(p, lv) => { p.fresh = [.5, .75, 1][lv - 1]; }, f:p => {} },
+  { id:'counter', n:'Counter Stance', r:'epic',      kind:'stat', max:1, d:'After a counterattack, your next attack deals +50% damage, and your counterattacks deal 30% more', f:p => { p.counterStance = .5; p.counterBoost = .3; } },
   { id:'momentum',n:'Momentum',       r:'epic',      kind:'stat', max:2, d:'Each attack in a fight deals 9% more than the last (max +90%)', f:p => p.momentum += .09 },
-  { id:'execute', n:'Finisher',       r:'epic',      kind:'stat', max:2, d:'+120% damage to an enemy below half HP; a kill below 25% HP heals you 10% and drops extra coins', needs:['kill-below-25% bonus (the sim measures only the +120% part)'], f:p => p.execute += 1.2 },
-  { id:'parry',   n:'Parry',          r:'epic',      kind:'stat', max:2, d:'14% chance to avoid a hit and counter for 100% ATK', f:p => p.parry += .14 },
+  { id:'execute', n:'Finisher',       r:'epic',      kind:'stat', max:2, d:'+40% damage to an enemy below half HP (Elite 20%, Boss 10%)', at:['+40% damage to an enemy below half HP (Elite 20%, Boss 10%)', '+80% damage to an enemy below half HP (Elite 40%, Boss 20%)'], f:p => p.execute += .4 },
+  { id:'parry',   n:'Parry',          r:'epic',      kind:'stat', max:2, d:'+15% evasion; a dodge counterattacks for 50% of your attack', at:['+15% evasion; a dodge counterattacks for 50% of your attack', '+30% evasion; a dodge counterattacks for 50% of your attack'], fl:(p, lv) => { stackDodge(p, .15 * lv); p.parryCtr = .5; }, f:p => {} },
+  { id:'dawn',    n:'Fresh Start',    r:'common',  kind:'unique', max:3, d:'At the start of each day, heal 10% max HP', at:['At the start of each day, heal 10% max HP', 'At the start of each day, heal 15% max HP', 'At the start of each day, heal 20% max HP'], fl:(p, lv) => { p.dawn = [.10, .15, .20][lv - 1]; }, f:p => {} },
+  { id:'study',   n:'Quick Study',    r:'common',  kind:'unique', max:3, d:'+15% EXP from fights', at:['+15% EXP from fights', '+25% EXP from fights', '+35% EXP from fights'], fl:(p, lv) => { p.xpMul = 1 + [.15, .25, .35][lv - 1]; }, f:p => {} },
+  { id:'seconds', n:'Second Helping', r:'common',  kind:'unique', max:3, d:'Eating fruit restores 50% more hunger', at:['Eating fruit restores 50% more hunger', 'Eating fruit restores 75% more hunger', 'Eating fruit restores 100% more hunger'], fl:(p, lv) => { p.feast = [.5, .75, 1][lv - 1]; }, f:p => {} },
+  { id:'bounty',  n:'Bounty Hunter',  r:'rare',    kind:'unique', max:3, d:'Elites and bosses pay +50% coins and +50% scrap', at:['Elites and bosses pay +50% coins and +50% scrap', 'Elites and bosses pay +75% coins and +75% scrap', 'Elites and bosses pay +100% coins and +100% scrap'], fl:(p, lv) => { p.bounty = [.5, .75, 1][lv - 1]; }, f:p => {} },
+  { id:'wayfarer',n:"Wayfarer's Rhythm", r:'rare', kind:'unique', max:3, d:'Every 5th step costs no hunger', at:['Every 5th step costs no hunger', 'Every 4th step costs no hunger', 'Every 3rd step costs no hunger'], fl:(p, lv) => { p.wayfarer = [5, 4, 3][lv - 1]; }, f:p => {} },
+  { id:'fruitluck',n:"Forager's Luck", r:'rare',   kind:'unique', max:3, d:'After a win, 10% chance to find a fruit', at:['After a win, 10% chance to find a fruit', 'After a win, 15% chance to find a fruit', 'After a win, 20% chance to find a fruit'], fl:(p, lv) => { p.fruitluck = [.10, .15, .20][lv - 1]; }, f:p => {} },
+  { id:'dtrouble',n:'Double Trouble', r:'mythic',  kind:'unique', max:1, d:'Fights happen twice as often', f:p => {} },                                    // read by planDay() (owned('dtrouble'))
+  { id:'brutal',  n:'Brutal Expedition', r:'mythic', kind:'unique', max:1, d:'Fights happen half as often. Enemies have 1.5x stats (Elites 1.2x, bosses unchanged)', f:p => {} },   // read by planDay() and makeEnemy()
+  { id:'finaldest',n:'Final Destination', r:'mythic', kind:'unique', max:1, d:'Skip ahead to the first adventure of the final day', f:p => {} },                // read by nextStep(): it jumps, then the card is spent
   { id:'overdrive',n:'Overdrive',     r:'legendary', kind:'unique', max:1, d:'Every 2nd round you get a free extra turn',         f:p => p.overdrive = 2 },
   { id:'borrowed',n:'Borrowed Power', r:'mythic',    kind:'unique', max:1, d:'ATK x3.2, but you lose 4% max HP every round (never kills)', f:p => { p.atk *= 3.2; p.drain += .04; } },
 ]);
@@ -75,44 +91,41 @@ const CARD_NEW = Object.entries(SKILLS).map(([id, s]) => ({ id, n:s.n, r:s.r, ki
 const CARD_DRAFT = [
   // ---- skills ----
   { id:'ember',     n:'Ember',           r:'common',    kind:'skill', max:3, fx:'fireball',          spec:{ trig:{atk:2}, mul:.25 },                      d:'Every 2nd attack: fire for 25% ATK' },
-  { id:'mending',   n:'Mending Light',   r:'common',    kind:'skill', max:3, fx:'holy/heal',         spec:{ trig:{cd:4}, heal:.06 },                      d:'Every 4 rounds: heal 6% max HP', needs:['skill heal'] },
+  { id:'mending',   n:'Mending Light',   r:'common',    kind:'unique', max:3, fx:'holy/heal',         spec:{ trig:{cd:4}, heal:.06 },                      d:'Every 4 rounds: heal 6% max HP', needs:['skill heal'] },
   { id:'chainlight', n:'Chain Lightning', r:'rare',      kind:'skill', max:3, fx:'chain-lightning',   spec:{ trig:{cast:1}, mul:.35 },                     d:'Whenever a skill is cast: lightning for 35% ATK', needs:['trigger: any skill cast (a triggered cast does not count as a cast)'] },
   { id:'vine',      n:'Vine Lash',       r:'rare',      kind:'skill', max:3, fx:'vine-whip',         spec:{ trig:{avoid:1}, mul:.6 },                     d:'On a dodge or block: nature for 60% ATK', needs:['trigger: on dodge or block'] },
   { id:'blizzard',  n:'Blizzard',        r:'epic',      kind:'skill', max:3, fx:'blizzard-vortex',   spec:{ trig:{cd:4}, mul:.8, slow:{k:.06, n:2} },     d:'Every 4 rounds: ice for 80% ATK, slows the boss and its minions', needs:['area hit on boss and minions'] },
-  { id:'dshield',   n:'Divine Shield',   r:'epic',      kind:'skill', max:3, fx:'divine-shield',     spec:{ trig:{low:.4}, shield:.25, once:1 },          d:'Once, below 40% HP: shield worth 25% max HP', needs:['shield', 'trigger: HP threshold, once'] },
+  { id:'dshield',   n:'Divine Shield',   r:'epic',      kind:'stat', max:3, fx:'divine-shield',     spec:{ trig:{low:.4}, shield:.25, once:1 },          d:'Once, below 40% HP: shield worth 25% max HP', needs:['shield', 'trigger: HP threshold, once'] },
   { id:'storm',     n:'Storm Caller',    r:'legendary', kind:'skill', max:2, fx:'lightning-strike',  spec:{ trig:{cast:1}, chance:.5, mul:.5 },           d:'Whenever a skill is cast: 50% chance of a free lightning for 50% ATK', needs:['trigger: any skill cast', 'chance on trigger'] },
   { id:'tempest',   n:'Tempest',         r:'legendary', kind:'skill', max:2, fx:'thunderclap',       spec:{ trig:{cd:3}, mul:1.5, resetCd:1 },            d:'Every 3rd round: storm for 150% ATK, resets all cooldowns', needs:['reset cooldowns'] },
   { id:'inferno',   n:'Inferno Ground',  r:'legendary', kind:'skill', max:2, fx:'fire-ring',         spec:{ trig:{round:1}, mul:.4, fireUp:.5 },          d:'Every round start: fire for 40% ATK; your fire damage +50%', needs:['trigger: round start', 'damage school bonus'] },
-  { id:'phoenix',   n:'Phoenix Rebirth', r:'legendary', kind:'skill', max:1, fx:'resurrection',      spec:{ trig:{death:1}, once:1, revive:.5, mul:2.5 }, d:'When you would die, revive at 50% HP and blast for 250% ATK. Vanishes after saving you', cons:{ on:'save' }, needs:['revive', 'trigger: on death'] },
+  { id:'phoenix',   n:'Phoenix Rebirth', r:'legendary', kind:'unique', max:1, fx:'resurrection',      spec:{ trig:{death:1}, once:1, revive:.5, mul:2.5 }, d:'When you would die, revive at 50% HP and blast for 250% ATK. Vanishes after saving you', cons:{ on:'save' }, needs:['revive', 'trigger: on death'] },
   { id:'timestop',  n:'Time Stop',       r:'mythic',    kind:'skill', max:1, fx:'arcane/time-stop',  spec:{ trig:{fight:1}, stun:2, once:1 },             d:'Once per fight: the enemy skips 2 turns. Costs 20% max HP', needs:['stun 2 turns', 'trigger: once per fight'], cost:{ maxhp:.2 } },
   { id:'echo',      n:'Echo',            r:'mythic',    kind:'skill', max:1, fx:'magic-circle-cast', spec:{ passive:1, castTwice:1, cdPlus:1 },           d:'Every skill casts twice; cooldowns +1', needs:['double cast (second cast does not retrigger)'] },
   { id:'archmage',  n:'Archmage',        r:'mythic',    kind:'skill', max:1, fx:'mana-burst',        spec:{ passive:1, skillMul:2.5, atkMul:.5 },         d:'Skill damage x2.5, normal attacks -50%', needs:['skill damage multiplier'] },
   { id:'overclock', n:'Overclock',       r:'mythic',    kind:'skill', max:1, fx:'spell-charge',      spec:{ passive:1, cdMul:.5, castCostHp:.05 },        d:'Cooldowns halved; each cast costs 5% of current HP', needs:['cooldown scaling', 'HP cost per cast'] },
   // ---- unique ----
-  { id:'veteran',   n:'Veteran',         r:'epic',    kind:'stat', max:3, d:'+1% ATK per fight won this run (max 15%)',                    needs:['state: fights won this run'] },
-  { id:'wellfed',   n:'Well Fed',        r:'rare',      kind:'unique', max:3, d:'+15% ATK above 70 hunger, -15% below 30',                     needs:['state: hunger in the fight'] },
-  { id:'pockets',   n:'Heavy Pockets',   r:'rare',      kind:'unique', max:3, d:'+2% ATK and max HP per fruit in the bag (max 8)',             needs:['state: fruit in the bag'] },
-  { id:'stray',     n:'Stray Companion', r:'rare',      kind:'unique', max:3, d:'A small ally joins each fight (summon slot 1)',               needs:['summon ally from a card'] },
+  { id:'veteran',   n:'Veteran',         r:'epic',    kind:'stat', max:3, d:'+1% ATK per fight won this run (max 100%)', at:['+1% ATK per fight won this run (max 100%)', '+2% ATK per fight won this run (max 100%)', '+3% ATK per fight won this run (max 100%)'],                    needs:['state: fights won this run'] },
+  { id:'wellfed',   n:'Well Fed',        r:'rare',      kind:'stat', max:3, d:'+15% ATK above 70 hunger, -15% below 30',                     needs:['state: hunger in the fight'] },
+  { id:'pockets',   n:'Heavy Pockets',   r:'rare',      kind:'stat', max:3, d:'+2% ATK and max HP per fruit in the bag (up to 8 fruit)', at:['+2% ATK and max HP per fruit in the bag (up to 8 fruit)', '+3% ATK and max HP per fruit in the bag (up to 8 fruit)', '+4% ATK and max HP per fruit in the bag (up to 8 fruit)'],             needs:['state: fruit in the bag'] },
+  { id:'stray',     n:'Stray Companion', r:'rare',      kind:'unique', max:1, d:'A small ally with 25% of your stats joins each fight',               needs:['summon ally from a card'] },
   { id:'underdog',  n:'Underdog',        r:'epic',      kind:'stat', max:3, d:'+25% ATK and DEF against bosses and elites',                  needs:['state: boss/elite flag'] },
   { id:'dice',      n:'Loaded Dice',     r:'epic',      kind:'unique', max:3, d:'Each attack rolls 1-6: a 6 deals triple damage, a 1 misses' },
   { id:'spellblade',n:'Spellblade',      r:'epic',      kind:'stat', max:3, d:'After a skill cast, your next attack deals +50%',             needs:['skills'] },
-  { id:'squire',    n:'Squire',          r:'epic',      kind:'unique', max:3, d:'A stronger ally joins each fight (summon slot 1)',            needs:['summon ally from a card'] },
   { id:'wideoffer', n:'Wide Offer',      r:'legendary', kind:'unique', max:1, d:'Card offers show 4 cards' },
   { id:'slotscroll',n:'Slot Scroll',     r:'legendary', kind:'unique', max:1, instant:1, d:'Choose a card type: it gets 1 more slot for this adventure', cons:{ on:'use' } },
   { id:'fward',     n:'First-Round Ward',r:'epic',      kind:'unique', max:1, d:'You take no damage in the first round of every fight' },
   { id:'fortune',   n:"Fortune's Favourite", r:'legendary', kind:'unique', max:2, d:'+50% coins, 10% of wins give a free card pick',           needs:['free pick after a win'] },
-  { id:'clone',     n:'Shadow Clone',    r:'legendary', kind:'unique', max:1, d:'A copy of you fights beside you',                             needs:['summon ally from a card'] },
-  { id:'deadeye',   n:'Dead Eye',        r:'legendary', kind:'unique', max:2, hero:'archer', d:'Charged arrows also hit minions',                  note:'user: hero-only cards must be BIG; rebuild' },
-  { id:'shadowdancer', n:'Shadow Dancer',r:'legendary', kind:'unique', max:2, hero:'scout',  d:'Counter knives can crit',                          note:'user: hero-only cards must be BIG; rebuild' },
-  { id:'unbreakable', n:'Unbreakable',   r:'legendary', kind:'unique', max:2, hero:'warden', d:'Iron Resolve stacks last between fights',          note:'user: hero-only cards must be BIG; rebuild' },
+  { id:'clone',     n:'Shadow Clone',    r:'legendary', kind:'unique', max:1, d:'A copy of you with 75% of your stats fights beside you',                             needs:['summon ally from a card'] },
+  { id:'deadeye',   n:'Dead Eye',        r:'legendary', kind:'unique', max:1, hero:'archer', d:'+50% crit damage and +30% charged arrow damage',                  note:'user: hero-only cards must be BIG; rebuild' },
+  { id:'shadowdancer', n:'Shadow Dancer',r:'legendary', kind:'unique', max:1, hero:'scout',  d:'+20% crit chance; Shadow Step throws more knives and they deal 5% more',                          note:'user: hero-only cards must be BIG; rebuild' },
+  { id:'unbreakable', n:'Unbreakable',   r:'legendary', kind:'unique', max:1, hero:'warden', d:'+30% max HP and 5 more Iron Resolve stacks',          note:'user: hero-only cards must be BIG; rebuild' },
   // ---- idea pool (the user liked the direction; written by Claude, NOT in the earlier conversation; all unmeasured) ----
-  { id:'cointoss',  n:'Coin Toss',       r:'rare',      kind:'unique', max:3, src:'idea', d:'At the start of each fight: heads +50% ATK, tails +50% DEF', needs:['state: fight start roll'] },
-  { id:'shieldbash',n:'Shield Bash',     r:'epic',      kind:'stat', max:3, src:'idea', d:'Adds 20% of your DEF and 20% of your MDEF to your ATK (30% each at level 2, 40% each at level 3); +30% DEF', needs:[], note:'bonus on top of ATK, never instead of it; check stacking with Bulwark / Fortify (DEF cards become damage cards)' },
+  { id:'cointoss',  n:'Coin Toss',       r:'rare',      kind:'stat', max:3, src:'idea', d:'At the start of each fight: heads +50% ATK, tails +50% DEF', needs:['state: fight start roll'] },
+  { id:'shieldbash',n:'Shield Bash',     r:'epic',      kind:'stat', max:2, src:'idea', d:'Adds 5% of your Physical DEF and 5% of your Magical DEF to your ATK (10% each at level 2); +30% DEF', needs:[] },
   { id:'lastword',  n:'Last Word',       r:'epic',      kind:'unique', max:3, src:'idea', d:'Once per fight, if you would die: survive at 1 HP and deal all the damage you took this fight', needs:['state: damage taken this fight', 'trigger: on death, once'] },
-  { id:'copycat',   n:'Copycat',         r:'epic',      kind:'unique', max:3, src:'idea', d:'After the boss lands its heavy blow, your next attack deals that blow back', needs:['boss heavy-blow event and damage'], note:'only matters at bosses: dead in normal fights; consider a normal-fight version' },
-  { id:'bloodpact', n:'Blood Pact',      r:'legendary', kind:'unique', max:1, src:'idea', d:'Skills have no cooldown or trigger: each round you may cast one for 4% max HP', needs:['skills', 'cast choice rule'], note:'rule-changer, so no upgrades' },
-  { id:'glutton',   n:'Glutton',         r:'rare',      kind:'unique', max:3, src:'idea', d:'Eating fruit also heals 10% max HP and gives +15% ATK for your next 2 fights', needs:['hook: on eat'] },
-  { id:'hoarder',   n:'Hoarder',         r:'rare',      kind:'unique', max:3, src:'idea', d:'+1% ATK per 50 coins held (max +15%): spending costs you power', needs:['state: coins held'] },
+  { id:'glutton',   n:'Glutton',         r:'rare',      kind:'stat', max:3, src:'idea', d:'Eating fruit also heals 5% of your lost HP and gives +15% ATK for your next 2 fights', needs:['hook: on eat'] },
+  { id:'hoarder',   n:'Hoarder',         r:'epic',      kind:'stat', max:3, src:'idea', d:'+1% ATK per 10 coins held (max 30%) and +20% coins from fights', at:['+1% ATK per 10 coins held (max 30%) and +20% coins from fights', '+1% ATK per 10 coins held (max 45%) and +20% coins from fights', '+1% ATK per 10 coins held (max 60%) and +20% coins from fights'], needs:['state: coins held'] },
   { id:'haggler',   n:'Haggler',         r:'common',    kind:'unique', max:3, src:'idea', d:'Shop prices -15%, and merchants give a little extra', needs:['hook: shop and merchant prices'] },
   { id:'trailblazer',n:'Trailblazer',    r:'rare',      kind:'unique', max:3, src:'idea', d:'? nodes are revealed, and a place gives a free reward the first time you enter it', needs:['hook: place node'], note:'overlaps Scout: merge or cut one' },
   { id:'campfire',  n:'Campfire Tales',  r:'rare',      kind:'unique', max:3, src:'idea', d:'Resting heals 30% more and gives +15% ATK for the next fight', needs:['hook: rest'] },
@@ -125,7 +138,7 @@ const CARD_DRAFT = [
 // Glass Cannon, Bulwark and Vampire (stat-only mythics).
 const CARD_SORT = {
   forager:'unique', lucky:'unique', snack:'unique', scrap:'unique', scout:'unique',
-  triple:'stat', iron:'stat', thorns:'stat', berserk:'stat', chain:'stat', fort:'stat',
+  triple:'skill', iron:'stat', thorns:'stat', berserk:'stat', chain:'stat', fort:'stat',
   twin:'mythic', glass:'mythic', bulwark:'mythic', endless:'mythic', vamp:'mythic',
 };
 
@@ -149,7 +162,7 @@ const UP_TABLE = {                                                 // Upgrade ca
 const SK_ALL = Object.assign({}, SKILLS);                                      // every skill definition the engine can cast: the 8 first skills + the drafted skills (their `spec`)
 CARD_DRAFT.filter(c => c.spec).forEach(c => { SK_ALL[c.id] = Object.assign({ n: c.n, r: c.r, max: c.max, d: c.d }, c.spec); });
 SK_ALL.blizzard.area = true;                                                   // hits the boss and every minion
-const SK_FIRE = new Set(['ember', 'fireball', 'meteor', 'inferno']);           // fire school (Inferno Ground +50% fire damage)
+const SK_FIRE = new Set(['ember', 'fireball', 'meteor', 'inferno', 'ashwave']);           // fire school (Inferno Ground +50% fire damage)
 const skf = (id, fn) => p => { p.sk = p.sk || {}; p.sk[id] = (p.sk[id] || 0) + 1; if (fn) fn(p); };
 const sumon = id => p => { (p.summons = p.summons || []).push(id); p.summonLv = p.summonLv || {}; p.summonLv[id] = (p.summonLv[id] || 0) + 1; };
 const bagN = () => ((typeof S !== 'undefined' && S && S.bag) || []).reduce((t, s) => t + s.n, 0);
@@ -158,10 +171,8 @@ const CARD_FX = {
   storm: skf('storm'), tempest: skf('tempest'), inferno: skf('inferno', p => { p.fireUp = (p.fireUp || 0) + .5; }), phoenix: skf('phoenix'),
   timestop: skf('timestop', p => { p.maxhp *= .8; }), echo: skf('echo', p => { p.echo = 1; }),
   archmage: skf('archmage', p => { p.skillMul = 2.5; p.atkMul = .5; }), overclock: skf('overclock', p => { p.cdMul = .5; p.castCost = .05; }),
-  veteran: p => { p.atk *= 1 + Math.min(.15, .01 * ((typeof run !== 'undefined' && run && run.wins) || 0)); },
   wellfed: p => { const h = S.hunger; if (h > 70) p.atk *= 1.15; else if (h < 30) p.atk *= .85; },
-  pockets: p => { const k = 1 + .02 * Math.min(8, bagN()); p.atk *= k; p.maxhp *= k; },
-  stray: sumon('stray'), squire: sumon('squire'), clone: sumon('clone'),
+  stray: sumon('stray'), clone: sumon('clone'),
   underdog: p => { p.underdog = (p.underdog || 0) + .25; },
   dice: p => { p.dice = 1; },
   spellblade: p => { p.spellblade = (p.spellblade || 0) + .5; },
@@ -170,18 +181,24 @@ const CARD_FX = {
   fward: p => { p.fward = 1; },                                                // round 1 immunity: read in enemyAttack()
   fortune: p => { p.coinMul *= 1.5; p.freePick = (p.freePick || 0) + .1; },
   cointoss: p => { p.coinToss = (p.coinToss || 0) + 1; },
-  shieldbash: p => { p.sbash = (p.sbash || 0) + 1; p.def *= 1.3; },      // sbash = level (share of DEF / MDEF added as bonus damage = .1 + .1 x level)
   lastword: p => { p.lastWord = (p.lastWord || 0) + 1; },
-  copycat: p => { p.copycat = (p.copycat || 0) + 1; },
-  bloodpact: p => { p.bloodPact = 1; },
   glutton: p => { p.glutton = (p.glutton || 0) + 1; },
-  hoarder: p => { p.atk *= 1 + Math.min(.15, Math.floor(((typeof S !== 'undefined' && S && S.coins) || 0) / 50) * .01); },
   haggler: p => { p.haggle = (p.haggle || 0) + 1; },
   trailblazer: p => { p.scout = true; p.trailblazer = 1; },
   campfire: p => { p.campfire = (p.campfire || 0) + 1; },
   reaper: p => { p.reaper = 1; p.dmgTaken *= 1.3; },
   hourglass: p => { p.overdrive = 2; p.dmgTaken *= 1.4; },
-};                                                                             // NOT built (stay data-only): deadeye, shadowdancer, unbreakable (the handoff says hero-only cards must be rebuilt BIG first)
+  deadeye: p => { p.critDmg += .5; p.deadEye = (p.deadEye || 0) + .3; },                              // Forest Archer: crit damage, charged arrows hit harder
+  shadowdancer: p => { p.crit += .2; if (p.shadow) { const s = p.shadow; p.shadow = { lo: s.lo >= 2 ? 3 : 2, hi: 4, mul: s.mul * 1.05 }; } },      // Knife Scout: more Shadow Step knives (a new object: the shared one is never changed)
+  unbreakable: p => { p.maxhp *= 1.3; if (p.resolve) p.resolve = Object.assign({}, p.resolve, { max: p.resolve.max + 5 }); },       // Blade Warden
+};
+// effects that depend on the card's level (called once per card with the level, like the stat families)
+const CARD_FL = {
+  veteran: (p, lv) => { p.atk *= 1 + Math.min(1, ((typeof run !== 'undefined' && run && run.vetWins) || 0) * [.01, .02, .03][lv - 1]); },      // run.vetWins = fights won with the card; a higher level re-counts them at the new rate
+  pockets: (p, lv) => { const k = 1 + [.02, .03, .04][lv - 1] * Math.min(8, bagN()); p.atk *= k; p.maxhp *= k; },
+  hoarder: (p, lv) => { p.atk *= 1 + Math.min([.30, .45, .60][lv - 1], Math.floor(((typeof S !== 'undefined' && S && S.coins) || 0) / 10) * .01); p.coinMul *= 1.2; },
+  shieldbash: (p, lv) => { p.sbash = .05 * lv; p.def *= 1.3; },      // sbash = share of EACH DEF added to ATK as bonus damage
+};
 
 // ---- Step 4d-9: PLAIN STAT FAMILIES (common / rare cards, 3 levels each; one card per family, so owning the common one hides the rare one) ----
 // Each card reads its level from `fl(p, lv)` (called once per card, not once per level). Values are the share at level 1 / 2 / 3.
@@ -213,6 +230,6 @@ const CARDS_ALL = [].concat(
   CARD_FAMS.map(c => Object.assign({}, c, { type: 'stat', live: true })),
   CARD_POOL.map(c => Object.assign({}, c, { type: CARD_SORT[c.id] === 'mythic' ? 'unique' : CARD_SORT[c.id], live: true })),
   CARD_NEW.map(c => Object.assign({}, c, { type: c.kind, live: true })),       // the 8 skills (Stage B) + Fresh Legs, Counter Stance, Momentum, Finisher, Parry, Overdrive, Borrowed Power (Stage C)
-  CARD_DRAFT.map(c => CARD_FX[c.id] ? Object.assign({}, c, { type: c.kind, live: true, f: CARD_FX[c.id] }) : Object.assign({}, c, { type: c.kind, live: false, f() {} }))
+  CARD_DRAFT.map(c => CARD_FX[c.id] || CARD_FL[c.id] ? Object.assign({}, c, { type: c.kind, live: true, f: CARD_FX[c.id] || (() => {}), fl: CARD_FL[c.id] }) : Object.assign({}, c, { type: c.kind, live: false, f() {} }))
 );
 CARDS_ALL.forEach(c => { c.slot = c.r === 'mythic' ? 'mythic' : c.type; });

@@ -431,7 +431,10 @@ const Scene = (() => {
     approach(stop) { return mkPromise(res => { if (!enemy) return res(); appr = res; apprStop = stop != null ? stop : null; }); },     // stop = screen units from the left to stop at (a standoff); default = fighting distance
     attack,                                         // resolves when the hit lands (dash+strike or projectile)
     enemyHp(hp, max) { if (enemy) { enemy.hpNow = hp; if (max) enemy.hpMax = max; } },
-    heroShield(sh, max) { heroHp.sh = sh > 0 ? Math.min(sh, (max || 1) * 1) : 0; },
+    heroShield(sh, max) {
+      heroHp.sh = sh > 0 ? Math.min(sh, (max || 1) * 1) : 0;
+      const b = document.getElementById('sShBar'); if (b) { b.style.width = (100 * heroHp.sh / (max || 1)) + '%'; b.style.display = heroHp.sh > 0 ? 'block' : 'none'; }      // the same grey shield layer on the red HP bar of the stat row
+    },
     heroHp(hp, max, show) { heroHp.hp = hp; heroHp.max = max; heroHp.show = show; },
     setSpeed(x) { fxSpeed = x; },
     setArc(a, th) { if (a === arcIdx) return; arcIdx = a; theme = th || {}; loadArc(a); },

@@ -133,6 +133,31 @@ const ARCSK = {
   mark:   { n: "Raider's Mark", arc: 1, d: 'Every 4th round you land a heavy mark strike.',
     vars: [{ n: 'Steady', d: '200% ATK, can crit.' }, { n: 'Brutal', d: '300% ATK, cannot crit.' }] },
 };
+// In-game changelog (newest first): { v: version label, lines: short plain player words }
+const CHANGELOG = [
+  { v: '5a-C4', lines: [
+    'The shield now also shows as a grey layer on the red HP bar under the map.',
+    'Three new Mythic cards: Double Trouble (fights happen twice as often), Brutal Expedition (half as many fights, but enemies are 1.5x stronger) and Final Destination (skip ahead to the final day).',
+    'New Skill cards: Wisp, Rockfall, Siphon (Common) and Thunderclap, Ashen Wave, Last Spark (Rare).',
+    'New Unique cards: Fresh Start, Quick Study, Second Helping (Common) and Bounty Hunter, Wayfarer\'s Rhythm, Forager\'s Luck (Rare).',
+  ] },
+  { v: '5a-C3', lines: [
+    'Dead Eye, Shadow Dancer and Unbreakable now work (Archer, Scout and Warden cards).',
+    'Blood Pact, Squire and Copycat are gone.',
+    'Parry gives evasion, and every dodge counterattacks. Counter Stance now follows counterattacks and is only offered to the Scout or with Parry.',
+    'Iron Skin, Fresh Legs, Finisher, Chain Combo, Shield Bash, Veteran, Hoarder, Heavy Pockets, Glutton, Scavenger, Stray Companion and Shadow Clone were reworked.',
+    'Several cards changed type: Mending Light and Phoenix Rebirth are Unique, Third Strike is a Skill, and Divine Shield, Well Fed, Heavy Pockets, Coin Toss, Glutton and Hoarder are Stat cards.',
+  ] },
+  { v: '5a-L2', lines: [
+    'Tapping a card in the Card Book or Your cards now shows its text in a strip at the bottom of the screen. Tap the strip to close it.',
+    'The Upgrade and Replace card screens now look like Your cards: they scroll, and you tap a card to read it, then press the button.',
+    'Boss Challenge is always in the menu. If you cannot open it, it tells you why.',
+    'Cards from the end of a run are now saved to the Card Book.',
+  ] },
+  { v: '5a-L1', lines: [
+    'New Changelog entry in the menu: shows what changed in each update.',
+  ] },
+];
 // Glossary (Step 4d-4b): longer explanations of game terms. [term, colour category, text]
 const GLOSSARY = [
   ['Hybrid', 'r', 'Uses both Physical and Magical at once: both attacks, both defenses or both penetrations.'],
@@ -207,9 +232,8 @@ const HEROES = [
 // kind: 'story' (slot 0: joins at a set moment, e.g. the Valkyrie at the Arc 1 boss) or 'summon' (slot 1: a skill/card creature, one fight; Step 4 Meadow Companion). hp / atk = fraction of the hero's max HP / ATK.
 // threat = weight when an enemy picks who to hit (heroes have `threat` in HERO_BASE; the Warden also has `guard`: chance to step in when an ally is hit). off = units behind the hero, sc = size.
 const ALLIES = {
-  stray:  { fx:'goblin',  name:'Stray',        kind:'card', slot:1, hp:.3, atk:.3, def:3, mdef:3, threat:.5, sc:.8, off:300 },     // card allies (Stage C): shares of YOUR stats, summon slot 1 (one at a time)
-  squire: { fx:'ranger3', name:'Squire',       kind:'card', slot:1, hp:.5, atk:.5, def:6, mdef:6, threat:.8, sc:1,  off:300 },
-  clone:  { fx:'ranger1', name:'Shadow Clone', kind:'card', slot:1, hp:.6, atk:.6, def:5, mdef:5, threat:1,  sc:1,  off:300 },     // fx is set to your hero's rig when the fight starts
+  stray:  { fx:'goblin',  name:'Stray',        kind:'card', slot:1, hp:.25, atk:.25, all:.25, threat:.5, sc:.8, off:300 },     // card allies (Stage C): shares of YOUR stats, summon slot 1 (one at a time)
+  clone:  { fx:'ranger1', name:'Shadow Clone', kind:'card', slot:1, hp:.75, atk:.75, all:.75, threat:1,  sc:1,  off:300 },     // fx is set to your hero's rig when the fight starts
   meadow: { fx:'goblin', name:'Companion', kind:'arc', slot:1, hp:0, atk:0, def:0, mdef:0, threat:5, sc:.95, off:300 },     // Meadow Companion (arc skill): HP = ROLES[role].compHp x your max HP, DEF / MDEF = yours, no ATK of its own; state lives in run.comp
   valkyrie: { fx:'valkyrie1', name:'Valkyrie', kind:'story', slot:0, of:'enemy', hp:.5, atk:.75, def:.5, mdef:.5, threat:.6, sc:1, off:160 },     // of:'enemy': hp / atk / def / mdef are shares of the enemy's BASE stats (e.base, taken at the fight start: Enrage etc. never raise them), not of the hero
 };
