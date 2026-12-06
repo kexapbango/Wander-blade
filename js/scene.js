@@ -439,7 +439,7 @@ const Scene = (() => {
     setSpeed(x) { fxSpeed = x; },
     setArc(a, th) { if (a === arcIdx) return; arcIdx = a; theme = th || {}; loadArc(a); },
     // ---- camp, visitors, speech ----
-    setCamp(on) { if (on && !camp.on) camp.wx = camX + HERO_X * VIEW + CAMP_FIRE_X; camp.on = on; },                                                   // hero sits by a campfire
+    setCamp(on) { if (on && !camp.on && heroDef.fire !== false) camp.wx = camX + HERO_X * VIEW + CAMP_FIRE_X; camp.on = on; },                                                   // hero sits by a campfire
     walkIn(stand) { return mkPromise(res => { if (!enemy) return res(); enemy.wx = camX + 1350; enemy.go = { dir: -1, to: stand, res }; }); },   // the enemy/visitor walks in to screen unit `stand`
     walkOut(fast) { return mkPromise(res => { if (!enemy) return res(); enemy.lie = false; enemy.go = { dir: 1, to: 1500, res, fast: !!fast }; }); },     // fast = runs off (Step 3.10d)
     dismissNpc() { const e = enemy; if (e && e.npc && !e.go && !e.dying) { e.lie = false; e.go = { dir: 1, to: 1500, res: () => { if (enemy === e) enemy = null; }, fast: false }; } },     // a talking creature walks off (resting / hunger)

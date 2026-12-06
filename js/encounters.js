@@ -33,7 +33,7 @@ async function giveReward(big, noFood) {                       // a random thank
   const r = Math.random(), f = noFood ? 0 : .3;
   if (r < .45) { const { c, lk } = payCoins(big ? 24 : 12); log(`+${c} coins${lk ? '. Lucky!' : '.'}`, 'good'); }
   else if (r < .45 + f) { log(findFood(big ? 2 : 1) || 'Nothing fits in your fruit bag.', 'good'); }
-  else if (r < (big ? .9 : 1)) { const b = Math.random() < .5 ? ['atk', 1.15, '+15% ATK'] : ['def', 1.2, '+20% DEF']; buff(b[0], b[1], 3, `A boost: ${b[2]} for the next 3 fights.`); }
+  else if (r < (big ? .9 : 1)) { const b = Math.random() < .5 ? ['atk', 1.15, '+15% ATK'] : ['def', 1.2, '+20% DEF']; buff(b[0], b[1], 3, `A boost: ${b[2]} for the next 3 fights.`, 'Thank-you gift'); }
   else await sc(chooseCard());
 }
 function takeFruit(s) { if (--s.n <= 0) S.bag.splice(S.bag.indexOf(s), 1); renderBag(); save(); }
@@ -179,24 +179,29 @@ const PLACE_H = {
     if (i !== 0) { log('You leave the well alone.', 'muted'); await wait(600); return true; }
     spend(cost); GSFX('coin'); const r = Math.random();
     if (r < .5) log(pickNR(PLACE.well.nothing), 'muted');
-    else if (r < .8) { const b = pick([['atk', 1.2, '+20% ATK'], ['def', 1.25, '+25% DEF']]); log(pickNR(PLACE.well.good)); buff(b[0], b[1], 3, `${b[2]} for the next 3 fights.`); }
-    else { run.effects.push({ stat: 'def', mult: .85, fights: 2 }); GSFX('hurt'); log(pickNR(PLACE.well.bad) + ' -15% DEF for the next 2 fights.', 'warn'); }
+    else if (r < .8) { const b = pick([['atk', 1.2, '+20% ATK'], ['def', 1.25, '+25% DEF']]); log(pickNR(PLACE.well.good)); buff(b[0], b[1], 3, `${b[2]} for the next 3 fights.`, 'Well'); }
+    else { run.effects.push({ stat: 'def', mult: .85, fights: 2, src: 'Well' }); GSFX('hurt'); log(pickNR(PLACE.well.bad) + ' -15% DEF for the next 2 fights.', 'warn'); }
     showStats(); await wait(700); return true;
   } },
   weather: { w: 2, async f() {                                                     // no choice: a small effect on the next fights
-    const w = pick(PLACE.weather); run.effects.push({ stat: w.stat, mult: w.mult, fights: w.fights }); log(w.t, w.good ? 'good' : 'warn'); GSFX(w.good ? 'magic' : 'bump');
+    const w = pick(PLACE.weather); run.effects.push({ stat: w.stat, mult: w.mult, fights: w.fights, src: 'Weather' }); log(w.t, w.good ? 'good' : 'warn'); GSFX(w.good ? 'magic' : 'bump');
     showStats(); await wait(900); return true;
   } },
-  altar: { w: 1, ok: () => !!run && !slotFull('mythic') && CARDS_ALL.some(c => c.slot === 'mythic' && cardOk(c)), async f() {      // the only way to get a Mythic card: pay a price, choose 1 of 3 gifts (placeholder odds/costs)
-    if (slotFull('mythic')) { log('The altar is silent.', 'muted'); await wait(600); return true; }
-    const p = stats(), hp = Math.round(p.maxhp * .3), co = Math.round(25 * (1 + .5 * S.arc)), hu = 30;
-    const i = await sc(talk('', 'A black altar hums in the quiet. It wants something from you, and it gives back something strange.', [
+  altar: { w: 0, ok: () => false, async f() {      // the Mythic altar: planned by mythPlan (never a random place). Pay a price, choose 1 of 3 Mythic gifts. Walking away leaves it waiting further down the road
+    const m = run.myth || (run.myth = { day: run.day, n: 0 });
+    if (!CARDS_ALL.some(c => c.slot === 'mythic' && cardOk(c))) { log('The altar is silent.', 'muted'); await wait(600); m.due = false; m.end = true; return true; }
+    const k = 1 + .5 * m.n, p = stats(), hp = Math.round(p.maxhp * .3 * k), co = Math.round(25 * (1 + .5 * S.arc) * k), hu = Math.round(30 * k);      // [placeholder] each Mythic you already hold makes the next price 50% higher
+    const i = await sc(talk('', m.n ? 'The black altar hums again. It remembers what you took, and it wants more.' : 'A black altar hums in the quiet. It wants something from you, and it gives back something strange.', [
       { label: `Give blood (-${hp} HP)`, off: S.hp <= hp + 1 }, { label: `Give coins (-${co})`, off: S.coins < co }, { label: `Give your hunger (-${hu})`, off: S.hunger <= hu }, { label: 'Walk away', cls: 'grey' }]));
-    if (i < 0 || i > 2) { log('You leave the altar alone.', 'muted'); await wait(600); return true; }
+    if (i < 0 || i > 2) {
+      if (run.plan[run.node] && run.plan[run.node].real === 'altar') run.plan[run.node].real = 'nothing';      // this node is spent; the altar moves on
+      m.due = mythPlace(run.node + 1) || run.day < daysInArc();
+      log(m.due ? 'You leave the altar alone. It will wait for you down the road.' : 'You leave the altar alone. It fades behind you.', 'muted'); await wait(600); return true;
+    }
     if (i === 0) { S.hp = Math.max(1, S.hp - hp); Scene.hurt('hero', false); Scene.float('-' + hp, '#ff6b6b', 'hero'); GSFX('hurt'); }
     else if (i === 1) { spend(co); GSFX('coin'); Scene.float('-' + co, '#ffd23f', 'hero'); }
     else { S.hunger = Math.max(0, S.hunger - hu); Scene.float('-' + hu + ' hunger', '#ffb27f', 'hero'); }
-    showStats(); await wait(400); await sc(chooseCard({ mythic: true })); return true;
+    showStats(); await wait(400); await sc(chooseCard({ mythic: true })); m.n++; m.due = false; return true;
   } },
   footprints: { w: 2, ok: () => !!nextNode(), async f() {                          // a vague hint about the next node (it stays a '?')
     const n = nextNode(); log(pickNR(PLACE.footprints)); await wait(500); log(pickNR(HINTS[n.real === 'boss' && S.arc === 0 ? 'boss0' : n.real] || HINTS.nothing), 'muted'); await wait(900); return true;
@@ -210,6 +215,25 @@ async function place(force) {
   noteSeen(id); Scene.setWalking(false); await wait(250);
   if (stats().trailblazer && !run.flags['pl_' + id]) { run.flags['pl_' + id] = 1; log('Trailblazer: a first visit pays off.', 'good'); await sc(giveReward(false, false)); }       // Trailblazer: a small reward the first time you enter each kind of place
   return (await PLACE_H[id].f()) !== false;
+}
+
+// ---------- the Mythic flow ----------
+// run.myth = { day, n, due, rd, end }: `day` = the day of the guaranteed first Mythic (rolled in newRun), `n` = Mythics won this run, `due` = an altar still has to be placed or played,
+// `rd` = the last day a chain roll was made, `end` = the chain failed. After each Mythic the next day starts with a roll of 50% / 25% / 12.5%... (halving per Mythic held); a failed roll ends the chain.
+// Everything is saved in the run, so closing the app cannot reroll it. Mythics have no slot limit.
+function mythPlan() {                           // called by planDay at the start of every day (also after Final Destination)
+  const m = run.myth; if (!m || run.chal) return;
+  if (!CARDS_ALL.some(c => c.slot === 'mythic' && cardOk(c))) { m.due = false; m.end = true; return; }
+  if (m.n === 0) { if (run.day >= m.day) m.due = true; }                       // the guaranteed one: on its day (or the first day planned after it, if days were skipped)
+  else if (!m.due && !m.end && m.rd !== run.day) { m.rd = run.day; if (Math.random() < Math.pow(.5, m.n)) m.due = true; else m.end = true; }
+  if (m.due) mythPlace(0);
+}
+function mythPlace(from) {                      // turns one hidden '?' node (index >= from) into the altar: quiet nodes first, never a fight, the Valkyrie or the boss
+  if (!run.plan.length || run.plan.some((n, i) => n.real === 'altar' && i >= from)) return false;
+  const ids = run.plan.map((n, i) => i).filter(i => i >= from && run.plan[i].t === '?'), by = ks => ids.filter(i => ks.includes(run.plan[i].real));
+  const npcN = run.plan.filter(n => n.real === 'npc').length;
+  const pool = by(['nothing', 'place', 'loot', 'berries', 'trap']).length ? by(['nothing', 'place', 'loot', 'berries', 'trap']) : npcN > 1 && by(['npc']).length ? by(['npc']) : by(['npc', 'fight', 'pack', 'elite']);
+  if (!pool.length) return false; run.plan[pick(pool)].real = 'altar'; return true;
 }
 
 // ---------- Step 3.10d: the Valkyrie story, part 1: meeting her ----------
@@ -250,7 +274,7 @@ async function bossIntro(e, team) {
   let skipped = false, release; const sp = new Promise(r => release = r), btn = $('skipBtn');
   btn.onclick = () => { skipped = true; release(); }; document.body.classList.add('cut'); Scene.setGround(.74);                            // all UI hides (CSS body.cut); the road moves down to centre the scene on the full screen
  
-  const rid = run && run.id, rw = ms => new Promise((res, rej) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rej('abort'); return; } if (!paused) t += 50; if (t >= ms) { clearInterval(iv); res(); } }, 50); });      // real-time wait (NOT scaled by the game speed: speech bubbles last real time); pausing still pauses it
+  const rid = run && run.id, rw = ms => new Promise((res, rej) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rej('abort'); return; } if (!paused && !frozen) t += 50; if (t >= ms) { clearInterval(iv); res(); } }, 50); });      // real-time wait (NOT scaled by the game speed: speech bubbles last real time); pausing still pauses it
   const W = async ms => { await Promise.race([rw(ms), sp]); if (skipped) throw 'skip'; };            // a wait that a Skip tap cuts short
   const P = async p => { await Promise.race([sc(p), sp]); if (skipped) throw 'skip'; };                // same for a Scene promise
   try {
@@ -283,7 +307,7 @@ async function bossEnding(out) {
   S.valk = res; save();
   let skipped = false, release; const sp = new Promise(r => release = r), btn = $('skipBtn');
   btn.onclick = () => { skipped = true; release(); }; document.body.classList.add('cut'); Scene.setGround(.74); Scene.setWalking(false);
-  const rid = run && run.id, rw = ms => new Promise((rs, rj) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rj('abort'); return; } if (!paused) t += 50; if (t >= ms) { clearInterval(iv); rs(); } }, 50); });   // real time, like bossIntro
+  const rid = run && run.id, rw = ms => new Promise((rs, rj) => { let t = 0; const iv = setInterval(() => { if (!run || run.id !== rid) { clearInterval(iv); rj('abort'); return; } if (!paused && !frozen) t += 50; if (t >= ms) { clearInterval(iv); rs(); } }, 50); });   // real time, like bossIntro
   const W = async ms => { await Promise.race([rw(ms), sp]); if (skipped) throw 'skip'; };
   try {
     Scene.bars(true); await W(1500);                                                                 // the boss has fallen; let it settle

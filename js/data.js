@@ -32,9 +32,9 @@ const STAGES = [
 // Non-fight encounters: text shown when you reach them
 // Loot (Step 5a): the loot bag. kind 'junk' = sold for coins or turned into scrap; 'keep' = keepsakes / adventure-only items, kept or discarded. Icons are placeholders.
 const LOOT = {
-  rust_nail:  { name: 'Rusty Nail',     icon: 'assets/items/genericItem_color_141.png', kind: 'junk', coins: 2, scrap: 1 },
-  torn_cloth: { name: 'Torn Cloth',     icon: 'assets/items/genericItem_color_144.png', kind: 'junk', coins: 3, scrap: 1 },
-  cracked_pot:{ name: 'Cracked Pot',    icon: 'assets/items/genericItem_color_159.png', kind: 'junk', coins: 6, scrap: 2 },
+  rust_nail:  { name: 'Rusty Nail',     icon: 'assets/items/genericItem_color_141.png', kind: 'junk', coins: 2, scrap: 1, w: 50 },
+  torn_cloth: { name: 'Torn Cloth',     icon: 'assets/items/genericItem_color_144.png', kind: 'junk', coins: 3, scrap: 1, w: 35 },
+  cracked_pot:{ name: 'Cracked Pot',    icon: 'assets/items/genericItem_color_159.png', kind: 'junk', coins: 6, scrap: 2, w: 15 },
   feather:    { name: 'Strange Feather',icon: 'assets/items/backpack.png',              kind: 'keep', info: 'A keepsake.' },
 };
 // Food (Step 3.6): goes into the backpack, eaten by hand to refill hunger. w = how often it is found.
@@ -80,7 +80,7 @@ const CARDS = [
 const RAR = { c:['Common','#9aa7b5'], u:['Rare','#4da3ff'], e:['Epic','#c06bff'] };
 
 // Playable heroes (swap them on the Equip tab). base = overrides on HERO_BASE. ranged heroes shoot, the others dash in and strike.
-// camp = which camp pose set (CAMP_POSES in scene.js) the hero uses when sitting by the fire, atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
+// camp = which camp pose set (CAMP_POSES in scene.js) the hero uses when sitting by the fire (no camp = he stays in idle; fire:false = no campfire when he rests), cards = ids of the hero-only cards (cards.js) that only this hero is offered, counters:true = his ability counterattacks (Counter Stance can be offered), atkAnim = which animation of the rig is the basic attack, proj = projectile look. legacy = the old Kenney hero (no further updates).
 // ---------- Upgrade tab (Step 3.7): bought per hero with coins; each level can be switched off/on freely up to what was bought ----------
 // cost of the next level = round(base * grow ^ levelsBought)
 const uv = (x, c) => `<span class="uv${c ? ' ' + c : ''}">${x}</span>`, uvR = x => uv(x, 'r'), uvM = x => uv(x, 'm'), uvB = x => uv(x, 'b'), uvG = x => uv(x, 'g'), uvY = x => uv(x, 'y');      // categories: r = attack/damage, m = magic, b = defense, g = health/healing, y = crit/luck      // marks the number a level upgrades (bold + colour on the Upgrade tab)
@@ -135,6 +135,70 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5b-M1f', lines: [
+    'Cards that say +X% ATK or +X% DEF (Might, Fortify, Glass Cannon, Endless Combo, Borrowed Power, Well Fed, Veteran, Heavy Pockets, Hoarder, Shield Bash) now add their percentages with each other and with the other buffs, instead of multiplying. Stacking several is weaker than before; Fortify at level 2 is +100% DEF, not x2.25.',
+    'ATK cards now also raise a mage\'s Magic Power, and your allies take their ATK and DEF from your buffed stats again.',
+  ] },
+  { v: '5b-M1d', lines: [
+    'Event and weather buffs (Hot meal, Polished armor, Shrine, Well, Weather, Traveler, Glutton, Campfire Tales) now add their percentages with your card buffs, so stacking them is weaker than before. ATK buffs from events now raise a mage\'s Magic Power too.',
+    'Shield Bash now gives what its card says: 5% of each DEF at level 1 and 10% at level 2 (it gave about double before).',
+  ] },
+  { v: '5b-M1c', lines: [
+    'Stat buffs now add their percentages: +50% ATK and +20% ATK give +70%, not x1.8. This covers Underdog, Coin Toss, Berserk, Fresh Legs and Iron Resolve, so stacking several of them is weaker than before.',
+    'Shield Bash is added to your ATK first, so the +% ATK buffs scale it too.',
+  ] },
+  { v: '5b-M1b', lines: [
+    'Berserk, Fresh Legs, Shield Bash and Iron Resolve now count in your ATK and DEF everywhere at once: the numbers under the scene, the Stats window and the damage you deal and take.',
+    'Shield Bash adds a share of your DEF as it is right now, so Iron Resolve stacks make it grow. Echo and Archmage also affect it now.',
+    'Fresh Legs also boosts counterattacks in the first 2 rounds.',
+  ] },
+  { v: '5b-M1a', lines: [
+    'The Stats window now shows your ATK and DEF as the fight uses them (Underdog and Coin Toss included).',
+  ] },
+  { v: '5b-D2', lines: [
+    'Fresh Legs now says what it does: +ATK in the first 2 rounds of a fight.',
+    'The ATK number under the scene only counts effects that raise ATK (Underdog, Coin Toss, Berserk, Fresh Legs, Shield Bash); damage-only effects like Momentum and Echo are no longer counted.',
+  ] },
+  { v: '5b-D1', lines: [
+    'DEF numbers no longer grow with every arc, so Shield Bash and other DEF-to-damage effects stay in line. The share of damage blocked is the same as before.',
+    'During a fight the ATK, DEF and MDEF numbers under the scene now include your active buffs (Underdog, Coin Toss, Fresh Legs, Momentum, Shield Bash, Iron Resolve and more).',
+    'Debug card picker: a - button takes a card off (one level at a time), and a card at its top level is greyed out right away.',
+  ] },
+  { v: '5b-S2', lines: [
+    'Nothing changes in play: the game code is split into smaller files (bags, equipment drawer, effect icons, menus, debug menu).',
+  ] },
+  { v: '5b-H2', lines: [
+    'Nothing changes in play: the three hero abilities now run on a shared set of triggers, which makes new heroes easier to add.',
+  ] },
+  { v: '5b-H1', lines: [
+    'Hero-only cards now show the hero\'s full name in the Card Book ("Forest Archer only").',
+  ] },
+  { v: '5b-C5.3', lines: [
+    'Loot now drops in the adventure. Fights sometimes leave a junk item (Elites more often, a boss always), and every treasure find holds one. Rarely a keepsake comes with it.',
+    'Junk goes into the Loot bag, where you can sell it for coins or turn it into scrap. A full bag tells you so.',
+  ] },
+  { v: '5a-C5.3', lines: [
+    'The My Equipment drawer is easier to move: tap its title bar to slide it up or down, or just drag it, no holding needed. The bar is taller and shows an arrow, and the stats behind the drawer no longer peek out at its sides.',
+  ] },
+  { v: '5a-C5.2', lines: [
+    'The Changelog now lists only the versions. Tap one to read what it changed; opening another closes the first.',
+    'The Loot bag now scrolls, so Sell, Scrap, Discard and Close always stay on screen.',
+  ] },
+  { v: '5a-C5.1', lines: [
+    'New Freeze button at the top right of the scene: it stops the road and the fight (and the Hourglass sand) while every window and button still works. Continue is greyed out while frozen.',
+    'Your effect icons and the enemy\'s now sit in a thin strip under the top bar, yours on the left and theirs on the right, so they no longer cover the menu and the text.',
+    'Buffs of the same kind merge into one icon with a count and the real total. Tap it to see where every buff came from and how many fights it lasts.',
+  ] },
+  { v: '5a-C5', lines: [
+    'Every adventure now has a black altar that gives a Mythic card. Each Mythic you take can lead to another; there is no limit on how many you can hold.',
+    'Twin Blades: you take 30% more damage. Glass Cannon: +120% ATK, but -20% max HP and -10% physical and magical damage blocked.',
+    'Bulwark: +50% hybrid damage blocked, but you deal 20% less damage. Endless Combo: every combo hit strikes once more for 50% damage, but -30% ATK.',
+    'Vampire: the cost is now -30 Speed. Starfall: 600% ATK, but your other skills deal half damage in the first 3 rounds and you lose 10% Spellvamp.',
+    'Time Stop: enemies lose their first 2 turns and have 0 Speed, but you lose 20% Accuracy. Echo: each skill casts twice the first time it goes off in a fight, but basic attacks deal half damage for 3 rounds.',
+    'Overclock: a random skill goes off every turn for 2% of your current HP. Borrowed Power: +200% ATK, you lose 1% max HP every round and 0.2% every step, and it can kill you.',
+    "Reaper's Mark: Elites and bosses under 25% HP take 50% more damage (normal enemies still die), enemies strike first.",
+    'Hourglass is new: every fight a 3-second hourglass runs. If the sand falls you deal a big share of an enemy\'s HP; if it sticks you lose half your HP.',
+  ] },
   { v: '5a-C4', lines: [
     'The shield now also shows as a grey layer on the red HP bar under the map.',
     'Three new Mythic cards: Double Trouble (fights happen twice as often), Brutal Expedition (half as many fights, but enemies are 1.5x stronger) and Final Destination (skip ahead to the final day).',
@@ -171,6 +235,7 @@ const GLOSSARY = [
   ['Resilience', 'b', 'A chance to resist being stunned. Sources stack with diminishing returns, never above 80%. Frozen and Suppress ignore it.'],
   ['Stun, Frozen, Suppress', 'y', 'Stun: you lose your next turn. Frozen: you lose your next turn and Resilience cannot stop it. Suppress: no skills for a few rounds, Resilience cannot stop it.'],
   ['Burn and Poison', 'm', 'Damage over time: a percent of the enemy max HP every round. Up to 5 stacks, half on bosses. Magic DEF reduces it, Magic Penetration applies, it never crits.'],
+  ['Mythic cards', 'y', 'A Mythic is a rule-breaker with a hard cost. Every adventure has a black altar on one hidden day: pay its price and choose one of three. Each further Mythic comes from another altar the next day with a chance that halves every time (50%, then 25%, then 12.5%); a failed roll ends it. Mythics take no card slot and there is no limit. The next price is higher for each Mythic you hold. Leaving the altar does not lose it: it waits further down the road.'],
   ['Shield', 'g', 'Absorbs damage before your HP does. It lasts until the fight ends.'],
   ['Crit and Crit damage', 'y', 'Crit is the chance to land a critical hit. Crit damage is how much damage that hit does (200% = double).'],
   ['Combo', 'y', 'A chance to attack again right after a hit, up to the hero combo limit.'],
@@ -222,9 +287,9 @@ const STATS = [
 ];
 
 const HEROES = [
-  { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye' },
-  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep' },
-  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve' },
+  { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye', cards:['deadeye'] },
+  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep', cards:['shadowdancer'], counters:true },
+  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve', cards:['unbreakable'] },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 
