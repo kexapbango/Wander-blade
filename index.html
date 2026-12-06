@@ -102,7 +102,7 @@ body.rest #restNote { display:block; }
 .stip { pointer-events:none; position:absolute; z-index:6; width:78%; padding:.45em .6em; background:#2b1d14; color:#fff1d6; border-radius:.6em; font-size:1.05em; line-height:1.3; white-space:normal; box-shadow:0 .2em .6em #0006; } .stip b { font-weight:bold; } .statsheet .stip span { all:unset; display:inline; font-weight:bold; } .statsheet .statsheet .stip .kw.r, .statsheet .stip .uv.r { color:#ff8a80 } .statsheet .stip .kw.m { color:#d7aaff } .statsheet .stip .kw.b { color:#82b9ff } .statsheet .stip .kw.g { color:#8fe08f } .statsheet .stip .kw.y { color:#ffd56a } .stip em { font-style:normal; color:#ffd56a; } .stip::before { content:''; position:absolute; top:-.45em; left:calc(var(--ax) - .45em); border:.45em solid transparent; border-top:0; border-bottom-color:#2b1d14; } .stip.up::before { top:auto; bottom:-.45em; border-bottom:0; border-top:.45em solid #2b1d14; border-top-color:#2b1d14; border-bottom-color:transparent; }
 .uv { font-weight:bold; color:#b8460e; } .uv.r { color:#c62828 } .uv.m { color:#7b3fb8 } .uv.b { color:#1565c0 } .uv.g { color:#2e7d32 } .uv.y { color:#b07a00 } .kw.r { color:#c62828 } .kw.m { color:#7b3fb8 } .kw.b { color:#1565c0 } .kw.g { color:#2e7d32 } .kw.y { color:#b07a00 }
 .uprow .ub.qx { width:auto; padding:0 .5em; background:#b07a00; font-size:.85em } .clog { margin:.5em .3em; text-align:left; font-size:.85em; line-height:1.35 } .clog b { display:block; margin-bottom:.15em } .clog ul { margin:0; padding-left:1.2em } .gterm { margin:.45em .3em; text-align:left; line-height:1.3; font-size:.85em } .gterm b.r { color:#c62828 } .gterm b.m { color:#7b3fb8 } .gterm b.b { color:#1565c0 } .gterm b.g { color:#2e7d32 } .gterm b.y { color:#b07a00 } .maxtag { display:inline; font-size:.8em; font-weight:bold; color:#b07a00; } .statsheet span { display:flex; justify-content:space-between; gap:.3em; padding:.2em .6em; background:#7b5a3a; color:#fff; border-radius:.7em; white-space:nowrap; } .statsheet span.z { opacity:.5; } .statsheet b { font-weight:normal; }
-#p-equip { overflow:hidden; } #inv { position:absolute; left:.5em; right:.5em; top:40%; bottom:0; margin:0; display:flex; flex-direction:column; text-align:center; overflow:hidden; transition:top .22s ease; z-index:3; } #inv.drag { transition:none; box-shadow:0 -.3em .8em #0005; } #inv h3 { margin:.1em 0 .4em; font-size:1em; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; } #inv h3::before { content:''; display:block; width:2.6em; height:.3em; margin:.05em auto .3em; border-radius:.3em; background:#7b5a3a88; } #inv.drag h3::before { background:#b8460e; } #inv #grid { flex:1; min-height:0; overflow-y:auto; align-content:start; }
+#p-equip { overflow:hidden; } #inv { position:absolute; left:.1em; right:.1em; top:40%; bottom:0; margin:0; display:flex; flex-direction:column; text-align:center; overflow:hidden; transition:top .22s ease; z-index:3; } #inv.drag { transition:none; box-shadow:0 -.3em .8em #0005; } #inv h3 { margin:0 0 .3em; padding:.45em 0 .35em; font-size:1em; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; } #inv h3::before { content:''; display:block; width:2.6em; height:.3em; margin:.05em auto .3em; border-radius:.3em; background:#7b5a3a88; } #inv.drag h3::before { background:#b8460e; } #inv h3::after { content:' \25B2'; font-size:.7em; opacity:.7; } #inv.isUp h3::after { content:' \25BC'; } #inv #grid { flex:1; min-height:0; overflow-y:auto; align-content:start; }
 #grid { display:grid; grid-template-columns:repeat(5,1fr); gap:.4em; } #grid div { aspect-ratio:1; background:#e3cfa5; border:.15em solid #7b5a3a; border-radius:.4em; }
 .arcc { margin:.5em .2em; padding:.5em .6em; border:.12em solid #7b5a3a88; border-radius:.5em; background:#fff3 } .arcc.eq { border-color:#e0a21f; background:#ffe9a044 } .arcc .arcd { font-size:.8em; line-height:1.3; margin:.2em 0 } .arcc .arcv { display:flex; gap:.4em; align-items:flex-start; font-size:.8em; line-height:1.3; margin:.25em 0 } .arcc .cbtn { font-size:.9em; padding:.3em 1em; margin-top:.3em }
 .soon { margin:2em 1.2em; text-align:center; padding:1em; line-height:1.7; }
@@ -135,6 +135,9 @@ body.rest #restNote { display:block; }
 #cardsBtn svg { width:70%; margin-top:4%; fill:#f6ead2; stroke:#2b1d14; stroke-width:1.4; } #cardsBtn svg .f { fill:#ffd56a; }
 #cardsBtn b { position:absolute; right:-.2em; bottom:-.2em; min-width:1.4em; padding:0 .25em; background:#2b1d14; color:#fff; border-radius:1em; font-size:.8em; }
 .box.cards { width:94%; max-height:88%; overflow-y:auto; padding:.8em .6em; }
+.box.bag { max-height:92%; display:flex; flex-direction:column; box-sizing:border-box; } .box.bag > * { flex:none; }      /* only the slot grid scrolls; the info text and buttons stay in view */
+#lootGrid { flex:0 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; align-content:start; }
+.clog { cursor:pointer; background:#f6ead2; border:.12em solid #2b1d14; border-radius:.4em; padding:.35em .6em; } .clog b { display:flex; justify-content:space-between; margin:0; } .clog b::after { content:"\25B8"; } .clog.open b::after { content:"\25BE"; } .clog ul { display:none; margin-top:.3em; } .clog.open ul { display:block; }
 #cardsNote { font-size:.7em; margin:0 0 .5em; opacity:.7; }
 #cardsCols { display:grid; grid-template-columns:repeat(3, 1fr); gap:.4em; align-items:start; }
 .ccol > h4 { margin:0 0 .3em; font-size:.8em; padding:.2em 0; background:#2b1d14; color:#ffe9b0; border-radius:.4em; } .ccol > h4.over { color:#ff8a7a; }
@@ -181,7 +184,14 @@ body.cut #p-adv { top:0; }
 .dcards { display:none; grid-template-columns:1fr 1fr; gap:.35em; margin-bottom:.6em; } .dcards.on { display:grid; }
 .dcards button { border-left:.45em solid var(--rc); text-align:left; }
 .dcards .dh { grid-column:1/-1; font-size:.8em; font-weight:bold; text-align:left; border-bottom:.1em solid currentColor; margin-top:.3em; } .dcards button em { display:block; font-style:normal; font-size:.7em; opacity:.6; text-transform:uppercase; }
-#effRow { position:absolute; left:.5em; top:3.2em; display:flex; flex-wrap:wrap; gap:.35em; max-width:45%; font-size:.8em; z-index:5; } #effRow:empty { display:none; }      /* your effects: top left of the scene, mirrors the enemy's on the right */
+#hg { position:absolute; left:50%; top:2.6em; width:2.6em; margin-left:-1.3em; z-index:5; pointer-events:none; display:none; } #hg.on { display:block; } #hg svg { width:100%; display:block; filter:drop-shadow(0 .1em .2em #0008); }      /* the Hourglass card: the sand countdown at the top of the scene */
+#hg.flip svg { animation:hgflip .55s ease-out; } @keyframes hgflip { from { transform:rotate(-180deg); } to { transform:rotate(0); } }
+#hg.fall svg { animation:hgfall .5s ease-out; } @keyframes hgfall { 0% { transform:scale(1); } 40% { transform:scale(1.35); } 100% { transform:scale(1); } }
+#hg.stuck svg { animation:hgstuck .5s linear; } @keyframes hgstuck { 0%,100% { transform:rotate(0); } 20% { transform:rotate(-14deg); } 40% { transform:rotate(12deg); } 60% { transform:rotate(-9deg); } 80% { transform:rotate(6deg); } }
+#freezeBtn { display:none; position:absolute; right:.5em; top:.5em; width:3.4em; height:3.4em; padding:0; border:.13em solid #1d130c; background:#0005; color:#f6ead2; border-radius:.8em; z-index:6; } body.run #freezeBtn { display:flex; align-items:center; justify-content:center; } #freezeBtn svg { width:62%; } #freezeBtn.on { background:#7fd8ff; color:#17384a; box-shadow:0 0 .8em #7fd8ff; }      /* Freeze: stops the road and the fight, every window stays usable */
+body.frozen #next { opacity:.4; filter:grayscale(1); pointer-events:none; } body.frozen #cv { filter:saturate(.7) brightness(.95); }
+#effBar { position:absolute; left:0; right:0; top:calc(7% + var(--st)); height:2.9em; display:none; justify-content:space-between; align-items:center; padding:0 .5em; font-size:.8em; background:#3a2718; z-index:8; } body:has(#p-adv.on) #effBar { display:flex; } body:has(#p-adv.on) #p-adv { top:calc(7% + var(--st) + 2.9em * .8); } body.cut #effBar { opacity:0; pointer-events:none; }      /* the effect strip under the top bar: yours on the left, the enemy's on the right */
+#effRow { position:relative; display:flex; flex-wrap:nowrap; gap:.35em; max-width:50%; } #effRow:empty { display:none; }      /* your effects: top left of the scene, mirrors the enemy's on the right */
 #tipStrip { position:absolute; left:0; right:0; bottom:0; z-index:44; display:none; box-sizing:border-box; height:11em; overflow-y:auto; padding:.7em 1em; font-size:.8em; line-height:1.4; text-align:left; background:#f9ebcb; color:#2b1d14; border-top:.2em solid #2b1d14; box-shadow:0 -.2em 0 #0004; cursor:pointer; } #tipStrip.on { display:block; } #tipStrip small { display:block; margin-top:.5em; opacity:.55; font-size:.75em; }
 .ov.tipOn { padding-bottom:8.8em; }      /* room for the card strip (11em at .8em text); the height is fixed so the lists do not jump between taps */
 .cwrap { max-height:96%; } #cardList.grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:.35em; overflow-y:auto; min-height:0; flex:0 1 auto; align-content:start; } #cardList.grid h4 { grid-column:1 / -1; margin:.3em 0 0; font-size:.8em; padding:.2em 0; background:#2b1d14; color:#ffe9b0; border-radius:.4em; text-align:center; } #cardList.grid .ccard { margin:0; } #cardList { overflow-y:auto; min-height:0; flex:0 1 auto; } #cardGo:disabled { opacity:.45; }
@@ -191,7 +201,7 @@ body.cut #p-adv { top:0; }
 .eff { position:relative; display:inline-flex; align-items:center; justify-content:center; width:1.9em; height:1.9em; background:#1d130c; border:.12em solid var(--c); border-radius:.45em; cursor:pointer; }
 .eff svg { width:1.15em; height:1.15em; fill:var(--c); } .eff i { position:absolute; right:-.2em; top:-.25em; width:0; height:0; border-left:.32em solid transparent; border-right:.32em solid transparent; } .eff i.up { border-bottom:.5em solid #7be07b; } .eff i.dn { border-top:.5em solid #ff6b6b; top:auto; bottom:-.25em; }
 .eff u { position:absolute; right:-.1em; bottom:-.2em; font-size:.65em; line-height:1; text-decoration:none; color:#fff; background:#000a; border-radius:.5em; padding:.1em .25em; }
-#foeEff { position:absolute; right:.5em; top:3.2em; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.35em; max-width:45%; font-size:.8em; z-index:5; } #foeEff:empty { display:none; }
+#foeEff { margin-left:auto; position:relative; display:flex; flex-wrap:nowrap; justify-content:flex-end; gap:.35em; max-width:50%; } #foeEff:empty { display:none; }
 .etip { pointer-events:none; position:absolute; z-index:7; top:2.4em; width:15em; max-width:90vw; padding:.45em .6em; background:#2b1d14; color:#fff1d6; border-radius:.6em; font-size:1em; line-height:1.3; white-space:normal; box-shadow:0 .2em .6em #0006; } .etip b { font-weight:bold; } .etip em { opacity:.8; font-style:normal; }
 #foeEff .etip { right:0; left:auto !important; }
 </style>
@@ -199,6 +209,7 @@ body.cut #p-adv { top:0; }
 <body>
 <div id="wrap">
   <div id="top"><button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 20 20"><rect x="4" y="3" width="4.5" height="14" rx="1"/><rect x="11.5" y="3" width="4.5" height="14" rx="1"/></svg></button><div id="track"><span class="dl">Day <b id="tDay">1</b></span><div class="nodes" id="nodes"></div></div><button id="speedBtn" aria-label="Fight speed">1x</button><div class="pill hung">Hunger <div class="bar"><i id="hunger"></i><span id="hungerT">100/100</span></div></div><div class="pill"><img src="assets/items/genericItem_color_159.png?v=39"><b id="coins">0</b></div><div class="pill"><img src="assets/items/scrap.png?v=39"><b id="junk">0</b></div></div>
+  <div id="effBar"><div id="effRow"></div><div id="foeEff"></div></div>
 
   <div class="page" id="p-shop"><div class="panel soon">SHOP<br><small>Coming soon: spend coins and scrap here.</small></div></div>
 
@@ -211,8 +222,8 @@ body.cut #p-adv { top:0; }
 
   <div class="page on" id="p-adv">
     <canvas id="cv"></canvas>
-    <div id="foeEff"></div>
-    <div id="effRow"></div>
+    <button id="freezeBtn" aria-label="Freeze"><svg viewBox="0 0 20 20"><path d="M10 1.5v17M2.6 5.75l14.8 8.5M2.6 14.25l14.8-8.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></svg></button>
+    <div id="hg"></div>
     <button id="skipBtn">Skip &raquo;</button>
     <div id="capt"></div>
     <h2 id="stageName">1. Meadow Road</h2>
@@ -271,15 +282,22 @@ body.cut #p-adv { top:0; }
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '5a-C4';  /* bump on every release: cache-busts scripts and assets */</script>
-<script src="js/data.js?v=5a-C4"></script>
-<script src="js/cards.js?v=5a-C4"></script>
-<script src="js/rig.js?v=5a-C4"></script>
-<script src="js/rigs_heroes.js?v=5a-C4"></script>
-<script src="js/rigs_creatures.js?v=5a-C4"></script>
-<script src="js/scene.js?v=5a-C4"></script>
-<script src="js/app.js?v=5a-C4"></script>
-<script src="js/adventure.js?v=5a-C4"></script>
-<script src="js/encounters.js?v=5a-C4"></script>
+<script>const VER = '5b-M1f';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=5b-M1f"></script>
+<script src="js/cards.js?v=5b-M1f"></script>
+<script src="js/rig.js?v=5b-M1f"></script>
+<script src="js/rigs_heroes.js?v=5b-M1f"></script>
+<script src="js/rigs_creatures.js?v=5b-M1f"></script>
+<script src="js/scene.js?v=5b-M1f"></script>
+<script src="js/app.js?v=5b-M1f"></script>
+<script src="js/abilities.js?v=5b-M1f"></script>
+<script src="js/statmods.js?v=5b-M1f"></script>
+<script src="js/adventure.js?v=5b-M1f"></script>
+<script src="js/encounters.js?v=5b-M1f"></script>
+<script src="js/bags.js?v=5b-M1f"></script>
+<script src="js/equip.js?v=5b-M1f"></script>
+<script src="js/effects.js?v=5b-M1f"></script>
+<script src="js/menus.js?v=5b-M1f"></script>
+<script src="js/debug.js?v=5b-M1f"></script>
 </body>
 </html>
