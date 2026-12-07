@@ -135,6 +135,12 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-a', lines: [
+    'Debug menu: a new Weapon fit screen to place a weapon in a hero\'s hand (weapon looks are not in the game yet).',
+  ] },
+  { v: '5d-a', lines: [
+    'Gear drop chances changed: Arc 1 is 95% Common and 5% Rare, and the odds climb arc by arc (Epic from Arc 2, Legendary from Arc 4) up to Arc 8 (75% Rare, 20% Epic, 5% Legendary). Later arcs repeat Arc 8 for now.',
+  ] },
   { v: '5d', lines: [
     'Gear drops in the adventure: fights, elites, treasure and bosses can drop gear into the loot bag (a boss always does). It moves to your equipment when the run ends. Higher arcs give better rarities.',
     'New Expedition entry in the menu: send a hero out alone for an hour and he comes back with gear. He cannot adventure while he is away.',

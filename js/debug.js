@@ -45,6 +45,7 @@ const DEBUG = [
   ['Rest 1 hour', true, () => { const h0 = S.hunger, ev = restFor(3600, T.OFFLINE_EVENT_SEC); log(`[debug] Rested 1h: +${Math.round(S.hunger - h0)} hunger, ${ev.length} events.`, 'muted'); }],
   ['Next arc', false, () => { run = S.run = null; S.arc++; Scene.clearEnemy(); setBusy(false); paused = false; frozen = false; syncPause(); setMode('idle'); }],
   ['Previous arc', false, () => { run = S.run = null; S.arc = Math.max(0, S.arc - 1); Scene.clearEnemy(); setBusy(false); paused = false; frozen = false; syncPause(); setMode('idle'); }],
+  ['Weapon fit screen', false, () => { openFit(); return 'stay'; }],
   ['Reset save', false, async () => { if (await ask('Reset save?', 'Deletes all progress (coins, scrap, arcs, current run).', 'Reset')) { resetting = true; localStorage.removeItem(SAVE_KEY); location.reload(); } }, 'danger'],
 ];
 function openDebug() {

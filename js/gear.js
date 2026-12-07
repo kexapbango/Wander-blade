@@ -126,7 +126,7 @@ function gearHome() {
 
 // ---------- drops (the adventure) ----------
 // Rarity weights (Common, Rare, Epic, Legendary) by arc; an arc past the last row uses the last row. The item is picked evenly from the items of the newest gear tier that exists (GEAR_TOP).
-const GEAR_DROP = [[90, 10, 0, 0], [80, 19, 1, 0], [65, 30, 5, 0], [45, 40, 14, 1]];
+const GEAR_DROP = [[95, 5, 0, 0], [89, 10, 1, 0], [75, 20, 5, 0], [59, 30, 10, 1], [43, 40, 15, 2], [27, 50, 20, 3], [16, 60, 20, 4], [0, 75, 20, 5]];      // Arc 1..8; Arc 9 and later repeat Arc 8 for now (to be decided)
 const GEAR_TOP = Math.max(...Object.values(GEAR).map(d => d.arc));
 function rollGear(arc) {          // one random piece of gear for an arc: { id, r }
   const w = GEAR_DROP[Math.min(arc, GEAR_DROP.length - 1)], pool = Object.keys(GEAR).filter(id => GEAR[id].arc === Math.min(arc, GEAR_TOP));
