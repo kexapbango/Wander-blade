@@ -103,7 +103,8 @@ body.rest #restNote { display:block; }
 .uv { font-weight:bold; color:#b8460e; } .uv.r { color:#c62828 } .uv.m { color:#7b3fb8 } .uv.b { color:#1565c0 } .uv.g { color:#2e7d32 } .uv.y { color:#b07a00 } .kw.r { color:#c62828 } .kw.m { color:#7b3fb8 } .kw.b { color:#1565c0 } .kw.g { color:#2e7d32 } .kw.y { color:#b07a00 }
 .uprow .ub.qx { width:auto; padding:0 .5em; background:#b07a00; font-size:.85em } .clog { margin:.5em .3em; text-align:left; font-size:.85em; line-height:1.35 } .clog b { display:block; margin-bottom:.15em } .clog ul { margin:0; padding-left:1.2em } .gterm { margin:.45em .3em; text-align:left; line-height:1.3; font-size:.85em } .gterm b.r { color:#c62828 } .gterm b.m { color:#7b3fb8 } .gterm b.b { color:#1565c0 } .gterm b.g { color:#2e7d32 } .gterm b.y { color:#b07a00 } .maxtag { display:inline; font-size:.8em; font-weight:bold; color:#b07a00; } .statsheet span { display:flex; justify-content:space-between; gap:.3em; padding:.2em .6em; background:#7b5a3a; color:#fff; border-radius:.7em; white-space:nowrap; } .statsheet span.z { opacity:.5; } .statsheet b { font-weight:normal; }
 #p-equip { overflow:hidden; } #inv { position:absolute; left:.1em; right:.1em; top:40%; bottom:0; margin:0; display:flex; flex-direction:column; text-align:center; overflow:hidden; transition:top .22s ease; z-index:3; } #inv.drag { transition:none; box-shadow:0 -.3em .8em #0005; } #inv h3 { margin:0 0 .3em; padding:.45em 0 .35em; font-size:1em; flex:none; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; cursor:grab; } #inv h3::before { content:''; display:block; width:2.6em; height:.3em; margin:.05em auto .3em; border-radius:.3em; background:#7b5a3a88; } #inv.drag h3::before { background:#b8460e; } #inv h3::after { content:' \25B2'; font-size:.7em; opacity:.7; } #inv.isUp h3::after { content:' \25BC'; } #inv #grid { flex:1; min-height:0; overflow-y:auto; align-content:start; }
-#grid { display:grid; grid-template-columns:repeat(5,1fr); gap:.4em; } #grid div { aspect-ratio:1; background:#e3cfa5; border:.15em solid #7b5a3a; border-radius:.4em; }
+#grid { display:grid; grid-template-columns:repeat(5,1fr); gap:.4em; } #grid div { aspect-ratio:1; background:#e3cfa5; border:.15em solid #7b5a3a; border-radius:.4em; position:relative; } #grid div.gc { cursor:pointer; } #grid div img { position:absolute; inset:12%; width:76%; height:76%; } #grid div b { position:absolute; right:.25em; bottom:.1em; font-size:.8em; color:#3a2718; text-shadow:0 0 .2em #fff, 0 0 .2em #fff; }
+#hero .slot { cursor:pointer; } #hero .slot img { position:absolute; inset:.3em; width:calc(100% - .6em); height:calc(100% - .6em); } #hero .slot img.gh { opacity:.28; } #gearOv .box { max-height:90%; overflow-y:auto; } #gInfo { line-height:1.4; } #expBtns { display:flex; flex-direction:column; gap:.4em; margin-bottom:.6em; } #expBtns .cbtn { font-size:1em; padding:.4em 1em; } #gErr { color:#c62828; font-weight:bold; }
 .arcc { margin:.5em .2em; padding:.5em .6em; border:.12em solid #7b5a3a88; border-radius:.5em; background:#fff3 } .arcc.eq { border-color:#e0a21f; background:#ffe9a044 } .arcc .arcd { font-size:.8em; line-height:1.3; margin:.2em 0 } .arcc .arcv { display:flex; gap:.4em; align-items:flex-start; font-size:.8em; line-height:1.3; margin:.25em 0 } .arcc .cbtn { font-size:.9em; padding:.3em 1em; margin-top:.3em }
 .soon { margin:2em 1.2em; text-align:center; padding:1em; line-height:1.7; }
 /* tabs */
@@ -214,7 +215,7 @@ body.frozen #next { opacity:.4; filter:grayscale(1); pointer-events:none; } body
   <div class="page" id="p-shop"><div class="panel soon">SHOP<br><small>Coming soon: spend coins and scrap here.</small></div></div>
 
   <div class="page" id="p-equip">
-    <div id="hero"><div class="slot l s1"></div><div class="slot l s2"></div><div class="slot l s3"></div><div class="slot r s1"></div><div class="slot r s2"></div><div class="slot r s3"></div><canvas id="heroCv"></canvas>
+    <div id="hero"><div class="slot l s1" data-slot="weapon"></div><div class="slot l s2" data-slot="off"></div><div class="slot l s3" data-slot="acc"></div><div class="slot r s1" data-slot="head"></div><div class="slot r s2" data-slot="armor"></div><div class="slot r s3" data-slot="boots"></div><canvas id="heroCv"></canvas>
       <div id="heroSel"><button id="heroPrev" aria-label="Previous hero"><svg viewBox="0 0 20 20"><path d="M13 3L5 10l8 7z"/></svg></button><div><b id="heroName"></b><small id="heroInfo"></small></div><button id="heroNext" aria-label="Next hero"><svg viewBox="0 0 20 20"><path d="M7 3l8 7-8 7z"/></svg></button></div></div>
     <div id="stats" class="statsheet"></div>
     <div id="inv" class="panel"><h3 id="invHandle">My Equipment</h3><div id="grid"></div></div>
@@ -230,7 +231,7 @@ body.frozen #next { opacity:.4; filter:grayscale(1); pointer-events:none; } body
     <p id="restNote">Resting... events still find you, just slower.</p>
     <button class="cbtn yellow" id="start">START</button>
     <button id="menuBtn" aria-label="Menu"><svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="2.6" rx="1.2"/><rect x="3" y="8.7" width="14" height="2.6" rx="1.2"/><rect x="3" y="13.4" width="14" height="2.6" rx="1.2"/></svg></button>
-    <div id="menuDd"><button id="mBag">Fruit bag <b id="bagN">0</b></button><button id="mLoot">Loot bag <b id="lootN">0</b></button><button id="mBook">Card Book</button><button id="mGlo">Glossary</button><button id="mLog">Changelog</button><button id="mSet">Settings</button><button id="mStat">Stats</button><button id="mChal">Boss Challenge</button></div>
+    <div id="menuDd"><button id="mBag">Fruit bag <b id="bagN">0</b></button><button id="mLoot">Loot bag <b id="lootN">0</b></button><button id="mExp">Expedition <b id="expN"></b></button><button id="mBook">Card Book</button><button id="mGlo">Glossary</button><button id="mLog">Changelog</button><button id="mSet">Settings</button><button id="mStat">Stats</button><button id="mChal">Boss Challenge</button></div>
     <button id="cardsBtn" aria-label="Your cards"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="11" height="15" rx="2" transform="rotate(-12 8 13)"/><rect x="9" y="3" width="11" height="15" rx="2" class="f"/></svg><b id="cardsN">0</b></button>
     <div id="panel">
       <div id="statbar">
@@ -273,6 +274,8 @@ body.frozen #next { opacity:.4; filter:grayscale(1); pointer-events:none; } body
   <div class="ov" id="logOv"><div class="box cards"><h3>Changelog</h3><div id="logList"></div><div class="row"><button class="cbtn grey" id="logClose">Close</button></div></div></div>
   <div class="ov" id="gloOv"><div class="box cards"><h3>Glossary</h3><div id="gloList"></div><div class="row"><button class="cbtn grey" id="gloClose">Close</button></div></div></div>
   <div id="tipStrip"></div>
+  <div class="ov" id="gearOv"><div class="box"><h3 id="gTitle"></h3><p id="gInfo"></p><p id="gErr"></p><div class="row"><button class="cbtn yellow" id="gMain">Equip</button><button class="cbtn green" id="gMerge">Merge</button></div><div class="row" style="margin-top:.5em"><button class="cbtn grey" id="gClose">Close</button></div></div></div>
+  <div class="ov" id="expOv"><div class="box"><h3>Gear expedition</h3><p id="expInfo"></p><div id="expBtns"></div><div class="row"><button class="cbtn green" id="expGo">Collect</button><button class="cbtn grey" id="expClose">Close</button></div></div></div>
   <div class="ov" id="msgOv"><div class="box"><h3 id="mTitle"></h3><p id="mMsg"></p><div class="row"><button class="cbtn green" id="mOk">OK</button></div></div></div>
   <div id="tabs">
     <button class="tab" data-p="shop"><svg viewBox="0 0 32 32"><path d="M3 11l3-7h20l3 7v3H3z"/><rect x="5" y="16" width="22" height="12" rx="1"/></svg>Shop</button>
@@ -282,22 +285,24 @@ body.frozen #next { opacity:.4; filter:grayscale(1); pointer-events:none; } body
     <button class="tab" data-p="upgrade"><svg viewBox="0 0 32 32"><path d="M16 2l12 7v14l-12 7-12-7V9z"/><path d="M16 8l7 8h-4v7h-6v-7H9z" fill="#3a2718"/></svg>Upgrade</button>
   </div>
 </div>
-<script>const VER = '5b-M1f';  /* bump on every release: cache-busts scripts and assets */</script>
-<script src="js/data.js?v=5b-M1f"></script>
-<script src="js/cards.js?v=5b-M1f"></script>
-<script src="js/rig.js?v=5b-M1f"></script>
-<script src="js/rigs_heroes.js?v=5b-M1f"></script>
-<script src="js/rigs_creatures.js?v=5b-M1f"></script>
-<script src="js/scene.js?v=5b-M1f"></script>
-<script src="js/app.js?v=5b-M1f"></script>
-<script src="js/abilities.js?v=5b-M1f"></script>
-<script src="js/statmods.js?v=5b-M1f"></script>
-<script src="js/adventure.js?v=5b-M1f"></script>
-<script src="js/encounters.js?v=5b-M1f"></script>
-<script src="js/bags.js?v=5b-M1f"></script>
-<script src="js/equip.js?v=5b-M1f"></script>
-<script src="js/effects.js?v=5b-M1f"></script>
-<script src="js/menus.js?v=5b-M1f"></script>
-<script src="js/debug.js?v=5b-M1f"></script>
+<script>const VER = '5d';  /* bump on every release: cache-busts scripts and assets */</script>
+<script src="js/data.js?v=5d"></script>
+<script src="js/cards.js?v=5d"></script>
+<script src="js/rig.js?v=5d"></script>
+<script src="js/rigs_heroes.js?v=5d"></script>
+<script src="js/rigs_creatures.js?v=5d"></script>
+<script src="js/scene.js?v=5d"></script>
+<script src="js/app.js?v=5d"></script>
+<script src="js/abilities.js?v=5d"></script>
+<script src="js/statmods.js?v=5d"></script>
+<script src="js/gear.js?v=5d"></script>
+<script src="js/adventure.js?v=5d"></script>
+<script src="js/encounters.js?v=5d"></script>
+<script src="js/bags.js?v=5d"></script>
+<script src="js/expedition.js?v=5d"></script>
+<script src="js/equip.js?v=5d"></script>
+<script src="js/effects.js?v=5d"></script>
+<script src="js/menus.js?v=5d"></script>
+<script src="js/debug.js?v=5d"></script>
 </body>
 </html>
