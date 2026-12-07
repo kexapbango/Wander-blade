@@ -48,7 +48,7 @@
       if (a === 'hero') FS.hero = v; else if (a === 'anim') FS.anim = v; else if (a === 'fam') { FS.fam = v; FS.d = WDESIGN[v]; FS.img = 0; }
       else if (a === 'img') FS.img = +v; else if (a === 'scope') FS.scope = v; else if (a === 'zoom') FS.zoom = +v;
       else if (a === 'orig') FS.orig = !FS.orig;
-      else if (a === 'flip') edit('flip', fit().flip ? 0 : 1); else if (a === 'top') edit('top', fit().top ? 0 : 1);
+      else if (a === 'flip') edit('flip', fit().flip ? 0 : 1); else if (a === 'top') edit('top', fit().top ? 0 : 1); else if (a === 'hand') { edit('hand', fit().hand ? 0 : 1); renderAll(); }
       else if (a === 'use') { WDESIGN[FS.fam] = FS.d; wSave(); }
       else if (a === 'clear') { delete WFIT[FS.scope][scopeKey()]; wSave(); }
       renderAll();
@@ -67,7 +67,9 @@
   }
   function renderSrc() {
     const win = ['rigdes', 'rig', 'des', 'fam'].find(has);
-    $('fitSrc').textContent = 'In use here: ' + (win ? LNAME[win] + ' exception' : 'the family default') + (win && LAYERS.indexOf(win) > LAYERS.indexOf(FS.scope) ? ' (it overrides the scope you are editing)' : '');
+    const sp = weaponSpec(FS.hero, FS.fam, FS.d, FS.img);
+    $('fitSrc').textContent = (sp && sp.swap ? 'Plain swap: the picture replaces the rig\'s own weapon part, the numbers below do not apply (tap Hand fit to use them). ' : 'Hung on the hand: the numbers below apply. ') +
+      'In use here: ' + (win ? LNAME[win] + ' exception' : 'the family default') + (win && LAYERS.indexOf(win) > LAYERS.indexOf(FS.scope) ? ' (it overrides the scope you are editing)' : '');
   }
   function syncSliders() {
     const f = fit();
@@ -87,7 +89,7 @@
     $('fFam').innerHTML = '<span>Weapon family (the game uses the red-framed design)</span>' + WFAMS.map(f => chip('fam', f, WPACK[f].name, FS.fam === f)).join('');
     $('fUse').innerHTML = chip('use', 1, WDESIGN[FS.fam] === FS.d ? 'Design ' + FS.d + ' is used in the game' : 'Use design ' + FS.d + ' in the game', WDESIGN[FS.fam] === FS.d) +
       Array.from({ length: WPACK[FS.fam].cols }, (_, i) => chip('img', i, 'Look ' + (i + 1) + (i ? ' (Rare)' : ' (Common)'), FS.img === i)).join('');
-    $('fAct').innerHTML = chip('flip', 1, 'Flip', !!fit().flip) + chip('top', 1, 'In front', !!fit().top) + chip('clear', 1, 'Clear this exception', false);
+    $('fAct').innerHTML = chip('flip', 1, 'Flip', !!fit().flip) + chip('top', 1, 'In front', !!fit().top) + chip('hand', 1, 'Hand fit (exception)', !!fit().hand) + chip('clear', 1, 'Clear this exception', false);
     $('fTag').innerHTML = `<span>What ${heroName(FS.hero)}'s own weapon part really is (rig part "${WRIG[FS.hero].part}")</span><select>${WFAMS.map(f => `<option value="${f}" ${WRIG[FS.hero].tag === f ? 'selected' : ''}>${WPACK[f].name}</option>`).join('')}</select>`;
     drawThumbs(); chipsScope(); renderSrc(); syncSliders();
   }

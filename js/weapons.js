@@ -2,22 +2,23 @@
 // Classic script, loaded after js/gear.js and before js/adventure.js. Only data and small helpers run at load; the debug fit screen is js/fit.js.
 // Rules are in GAME_DESIGN 12 (weapon art, defaults and exceptions); sheets are made by tools/pack_weapons.py into assets/weapons/<family>.png.
 
+// The cells are the rigs' STANDARD weapon boxes (held melee weapons 400 x 128 with the hilt at the left end, bows 200 x 320), so a weapon replaces a rig's own weapon part by a plain image swap (tools/pack_weapons.py).
 // One sheet per family: a grid, column = image - 1, row = design - 1, every cell w x h. cols = how many of the 5 images are packed (the ladder: image = starting rarity + 1).
 const WPACK = {
-  sword:  { w: 317, h: 118, cols: 2, rows: 8, name: 'Sword' },  saber: { w: 310, h: 119, cols: 2, rows: 8, name: 'Saber' },
-  axe:    { w: 296, h: 120, cols: 2, rows: 8, name: 'Axe' },    cudgel: { w: 319, h: 119, cols: 2, rows: 8, name: 'Cudgel' },
-  spear:  { w: 317, h: 92,  cols: 2, rows: 8, name: 'Spear' },  dagger: { w: 229, h: 106, cols: 2, rows: 8, name: 'Dagger' },
-  bow:    { w: 90,  h: 222, cols: 2, rows: 8, name: 'Bow' },    staff: { w: 400, h: 128, cols: 2, rows: 8, name: 'Staff' },
+  sword:  { w: 400, h: 128, cols: 2, rows: 8, name: 'Sword' },  saber: { w: 400, h: 128, cols: 2, rows: 8, name: 'Saber' },
+  axe:    { w: 400, h: 128, cols: 2, rows: 8, name: 'Axe' },    cudgel: { w: 400, h: 128, cols: 2, rows: 8, name: 'Cudgel' },
+  spear:  { w: 400, h: 128, cols: 2, rows: 8, name: 'Spear' },  dagger: { w: 400, h: 128, cols: 2, rows: 8, name: 'Dagger' },
+  bow:    { w: 200, h: 320, cols: 2, rows: 8, name: 'Bow' },    staff: { w: 400, h: 128, cols: 2, rows: 8, name: 'Staff' },
   shield: { w: 160, h: 160, cols: 2, rows: 8, name: 'Shield' },
 };
 const WFAMS = Object.keys(WPACK);
 
-// Which rig part a hero's weapon replaces (`part`), which part it hangs on (`at`: the hand that holds the weapon in the rig),  what that part really is (`tag`: the part names say "Sword" for everything, so the type is a tag set in the fit screen),
+// Which rig part a hero's weapon replaces (`part`, whose picture has the size `box`: a weapon whose sheet cell has the same size SWAPS in as it is, no numbers needed; any other weapon is hung on the hand with the fit numbers below), which part it hangs on (`at`: the hand that holds the weapon in the rig),  what that part really is (`tag`: the part names say "Sword" for everything, so the type is a tag set in the fit screen),
 // and the parts that go away when another family is held (the Archer's arrow).
 const WRIG = {
-  ranger1: { part: 'Bow',   at: 'Left Hand', tag: 'bow',   hide: ['Arrow'] },
-  ranger2: { part: 'Bow',   at: 'Left Hand', tag: 'bow',   hide: ['Arrow'] },
-  ranger3: { part: 'Sword', at: 'Left Hand', tag: 'spear', hide: [] },
+  ranger1: { part: 'Bow',   box: [200, 320], at: 'Left Hand', tag: 'bow',   hide: ['Arrow'] },
+  ranger2: { part: 'Bow',   box: [200, 320], at: 'Left Hand', tag: 'bow',   hide: ['Arrow'] },
+  ranger3: { part: 'Sword', box: [400, 128], at: 'Left Hand', tag: 'spear', hide: [] },
 };
 
 // The design (1..8) of each family that the game uses (Arc 1). The fit screen can change it; the export prints the new table.
@@ -27,12 +28,12 @@ const WDESIGN = { sword: 1, saber: 1, axe: 1, cudgel: 1, spear: 1, dagger: 1, bo
 // the weapon hangs on the hand part, whose origin is the hand's top-left corner, so x, y = 64, 64 is the middle of the hand; ang = degrees added to the hand's own angle (counter-clockwise; the hands are turned about 90, so -90 points a horizontal weapon forward); len = the long side of the weapon in design units (the hero is about 250 tall);
 // flip = 1 mirrors the picture; x, y = a nudge of the hand in design units (y down); top = 1 draws the weapon in front of the whole hero, 0 in the weapon part's own place in the rig's order.
 // Layers, the most specific wins: base -> family default (WFAM) -> WFIT.fam -> WFIT.des['family:design'] -> WFIT.rig['hero:family'] -> WFIT.rigdes['hero:family:design'].
-const W_BASE = { gx: .1, gy: .5, ang: -90, len: 300, flip: 0, x: 64, y: 64, top: 1 };
+// hand = 1 forces the hand fit even where the weapon would swap in (an exception).
+const W_BASE = { gx: .02, gy: .52, ang: -90, len: 400, flip: 0, x: 64, y: 64, top: 1, hand: 0 };      // the standard melee box: the hilt is at (.02, .52) and the box is drawn 1:1
 const WFAM = {
-  sword: { len: 380 }, saber: { len: 360 }, axe: { len: 300 }, cudgel: { len: 330 }, spear: { len: 460, gx: .15 }, dagger: { len: 230 },
-  bow: { len: 320, gx: .5, gy: .5 }, staff: { len: 400 }, shield: { len: 150, gx: .5, gy: .5 },
+  bow: { gx: .68, gy: .5, len: 320 }, shield: { gx: .5, gy: .5, len: 150 },        // the bow box: the grip is at (137, 160) of 200 x 320
 };
-const WFIT = { fam: {}, des: {}, rig: {}, rigdes: {} };
+const WFIT = { fam: {}, des: {}, rig: {'ranger2:dagger': { len: 300 }}, rigdes: {} };       // the Scout's dagger hangs on his hand (his rig part is a bow), a bit shorter than the box size
 
 // ---- numbers made in the fit screen are kept in this browser until they are exported into the lists above ----
 const WKEY = 'wanderblade_wfit';
@@ -70,6 +71,7 @@ function weaponArt(itemId, origin) {
 // the object Rig.draw takes as its last argument: draws the weapon in place of the hero's weapon part. extra = { always, mark }.
 function weaponSpec(rig, fam, d, imgIdx, extra) {
   const wr = WRIG[rig]; if (!wr || !WPACK[fam]) return null;
-  const f = weaponFit(rig, fam, d), c = weaponCell(fam, d, imgIdx);
-  return Object.assign({ name: wr.part, at: wr.at, hide: fam === 'bow' ? [] : wr.hide }, c, f, extra || {});
+  const f = weaponFit(rig, fam, d), c = weaponCell(fam, d, imgIdx), p = WPACK[fam];
+  const swap = !f.hand && p.w === wr.box[0] && p.h === wr.box[1];          // same box as the rig's own part: a plain image swap
+  return Object.assign({ name: wr.part, at: wr.at, hide: swap || fam === 'bow' ? [] : wr.hide, swap }, c, f, extra || {});
 }

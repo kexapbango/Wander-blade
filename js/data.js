@@ -135,6 +135,9 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-b', lines: [
+    'Weapon art is now in the rigs\' standard weapon boxes, so a weapon can replace a hero\'s own weapon part directly (debug fit screen only; weapon looks are not in the game yet).',
+  ] },
   { v: '5e-a', lines: [
     'Debug menu: a new Weapon fit screen to place a weapon in a hero\'s hand (weapon looks are not in the game yet).',
   ] },

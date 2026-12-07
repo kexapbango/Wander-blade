@@ -3,6 +3,7 @@
 //   u = pixels per design unit, turn = face the other way than the rig's normal facing, flash = 0..1 white-ish hit flash.
 // Anim names: idle, blink, walk, run, attack, throw, hurt, die, taunt, jump (a rig may lack some; run falls back to walk, then idle).
 // wp = optional weapon (last argument): { name: the weapon part it replaces, at: the part it hangs on (default: name; a hand is better, its origin is the hand's corner), hide: [part names to skip], img, sx, sy, sw, sh (the picture cell), gx, gy, ang, len, flip, x, y (the fit, see js/weapons.js),
+//   swap: 1 draws the weapon picture in the part's own box with the part's own place, pivot and alpha (the sheet cell must have the part's size; no fit numbers used),
 //   top: 1 draws the weapon in front of every part (else in the weapon part's own place in the rig's order), always: draw even where the rig's own part is hidden, mark: draw the grip cross }. It is drawn in place of the part called `name`, with that part's position and angle.
 // ov = optional pose overrides on top of the animation: { 'Left Arm': { ang, x, y }, ... }. The key is the name of a PART (as in the .scml);
 //   the offset is added to the BONE that part hangs on, so the arm swings together with its hand. ang = degrees (counter-clockwise), x/y in Spriter units.
@@ -66,14 +67,19 @@ const Rig = (() => {
     for (const o of objs) {
       if (wp) {
         if (wp.hide && wp.hide.includes(o.n)) continue;
+        if (!wp.swap) {                                                 // (a swapped weapon is drawn below, in the part's own box)
         if (o.n === wp.name && at !== wp.name) continue;                // the rig's own weapon part is replaced
         if (o.n === at) { if (wp.top) wo = o; else paintWeapon(ctx, o, wp, x, feet, face, S, alpha); if (at === wp.name) continue; }   // the weapon hangs on `at`, just under it
+        }
       }
-      if (!ok(im[o.k[PT]])) continue;                                  // a missing part must not hide the whole creature
+      const sw = wp && wp.swap && o.n === wp.name, src = sw ? wp.img : im[o.k[PT]];
+      if (!ok(src)) continue;                                          // a missing part must not hide the whole creature
       const pt = m.parts[o.k[PT]], px = o.k[PX] == null ? pt.px : o.k[PX], py = o.k[PY] == null ? pt.py : o.k[PY];
-      ctx.save(); ctx.globalAlpha = alpha * o.a;
+      ctx.save(); ctx.globalAlpha = alpha * (sw && wp.always ? 1 : o.a);
       ctx.translate(x + face * o.x * S, feet - o.y * S); ctx.scale(face, 1); ctx.rotate(-o.ang * Math.PI / 180); ctx.scale(o.sx * S, o.sy * S);
-      ctx.drawImage(im[o.k[PT]], -px * pt.w, -(1 - py) * pt.h, pt.w, pt.h); ctx.restore();
+      if (sw) ctx.drawImage(src, wp.sx, wp.sy, wp.sw, wp.sh, -px * pt.w, -(1 - py) * pt.h, pt.w, pt.h);
+      else ctx.drawImage(src, -px * pt.w, -(1 - py) * pt.h, pt.w, pt.h);
+      ctx.restore();
     }
     if (wo) paintWeapon(ctx, wo, wp, x, feet, face, S, alpha);
   }
