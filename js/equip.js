@@ -30,3 +30,45 @@ function layoutInv() {
   document.querySelector('.tab[data-p="equip"]').addEventListener('click', () => requestAnimationFrame(layoutInv));
   window.addEventListener('resize', () => requestAnimationFrame(layoutInv));
 })();
+
+// ---------- gear on the Equip tab: the six slots around the hero, the equipment bag in the drawer, the item window (#gearOv). Rules and numbers are in js/gear.js ----------
+function renderGear() {
+  const h = hero(), eq = S.gear.eq[h.id] || {}, bag = S.gear.bag;
+  document.querySelectorAll('#hero .slot[data-slot]').forEach(el => {
+    const sl = el.dataset.slot, it = eq[sl];
+    el.innerHTML = `<img src="assets/items/gear/${it ? GEAR[it.id].ic : GSLOT_IC[sl]}.svg?v=${VER}" alt=""${it ? '' : ' class="gh"'}>`;
+    el.style.borderColor = it ? gearRar(it.r).color : '';
+    el.onclick = () => openGear({ slot: sl });
+  });
+  const mine = bag.map((s, i) => i).filter(i => gearUse(h, bag[i].id));      // only what this hero can use
+  $('grid').innerHTML = mine.map(i => { const s = bag[i];
+    return `<div class="gc" data-i="${i}" style="border-color:${gearRar(s.r).color}"><img src="assets/items/gear/${GEAR[s.id].ic}.svg?v=${VER}" alt="">${s.n > 1 ? `<b>${s.n}</b>` : ''}</div>`; }).join('') + '<div></div>'.repeat(Math.max(0, T.EQUIP_SLOTS - bag.length));
+  $('invHandle').textContent = 'My Equipment ' + bag.length + '/' + T.EQUIP_SLOTS;
+}
+let gSel = null, gNote = '';       // gSel = { slot } (a worn item) or { i } (a bag stack)
+function openGear(sel) { gSel = sel; gNote = ''; drawGear(); $('gearOv').classList.add('on'); SFX('open_001'); }
+function closeGear() { $('gearOv').classList.remove('on'); gSel = null; }
+function drawGear() {
+  const h = hero(); let it = null, n = 0, slot;
+  if (gSel.slot) { it = (S.gear.eq[h.id] || {})[gSel.slot]; slot = gSel.slot; }
+  else { const s = S.gear.bag[gSel.i]; if (!s) return closeGear(); it = { id: s.id, r: s.r }; n = s.n; slot = GEAR[s.id].slot; }
+  const worn = !!gSel.slot, can = !run, merge = !worn && it && GMERGE[it.r] != null;
+  $('gTitle').textContent = it ? GEAR[it.id].name : GSLOT_NAME[slot];
+  $('gTitle').style.color = it ? gearRar(it.r).color : '';
+  $('gInfo').innerHTML = it ? `<b style="color:${gearRar(it.r).color}">${gearRar(it.r).name}</b> · ${GSLOT_NAME[slot]}${GEAR[it.id].fam ? ' · ' + GEAR[it.id].fam : ''}<br>${gearLines(it.id, it.r).join('<br>')}` + (n ? `<br>You have ×${n}` : '') + (run ? '<br><small>' + GEAR_LOCK + '</small>' : '') : 'Nothing equipped. Tap an item in My Equipment to equip it.';
+  $('gErr').textContent = gNote;
+  $('gMain').style.display = it ? '' : 'none'; $('gMain').textContent = worn ? 'Unequip' : 'Equip'; $('gMain').disabled = !can || (!worn && !gearUse(h, it.id));
+  $('gMerge').style.display = merge ? '' : 'none';
+  if (merge) { $('gMerge').textContent = `Merge ${GMERGE[it.r]} → ${gearRar(it.r + 1).name}`; $('gMerge').disabled = !can || n < GMERGE[it.r]; }
+}
+function gearDone(msg) {          // an action's result: text = it did not work (stay open and say why), '' = done
+  if (msg) { gNote = msg; drawGear(); SFX('back_001'); return; }
+  closeGear(); renderGear(); showStats(); save(); SFX('click_001');
+}
+$('gMain').onclick = () => gearDone(gSel.slot ? gearUnequip(hero(), gSel.slot) : gearEquip(hero(), gSel.i));
+$('gMerge').onclick = () => gearDone(gearMerge(gSel.i));
+$('gClose').onclick = closeGear;
+$('gearOv').onclick = e => { if (e.target === $('gearOv')) closeGear(); };
+$('grid').onclick = e => { const c = e.target.closest('.gc'); if (c) openGear({ i: +c.dataset.i }); };
+document.querySelector('.tab[data-p="equip"]').addEventListener('click', renderGear);
+renderGear();

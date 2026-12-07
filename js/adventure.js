@@ -25,6 +25,9 @@ const T = {
   BAG_SLOTS: 8, BAG_STACK: 5, LOOT_SLOTS: 50, LOOT_STACK: 10,   // backpack: slots, items per stack (each food type stacks on its own)
   LOOT_FIGHT: .22, LOOT_ELITE: .5, KEEP_DROP: .08, KEEP_BOSS: .3, KEEP_TREASURE: .2,   // Step 5b: chance a fight / an elite drops an item (a boss always does), chance of a keepsake with it
   FOOD_DROP: .15, LOOT_FOOD: .4, // chance an enemy drops a fruit / a treasure also holds one
+  EQUIP_SLOTS: 20, EQUIP_STACK: 9,   // equipment bag: slots, items per stack (the same item and rarity stack)
+  GEAR_FIGHT: .05, GEAR_ELITE: .2, GEAR_TREASURE: .1,   // Step 5d: chance a fight / an elite / a treasure find drops a piece of gear (a boss always drops one)
+  EXP_SEC: 3600, EXP_ROLLS: 3, EXP_P: .4,               // gear expedition: seconds a hero is away, tries per trip, chance of gear per try
   LOSE_FOOD: .25,           // defeated: each carried fruit has this chance to be lost             // fewer fights per day since Step 3.5, so each fight gives more EXP
 };
 const rollArcDays = a => { const r = T.ARC_DAYS[a % STAGES.length] || T.ARC_DAYS[T.ARC_DAYS.length - 1]; return r[0] + Math.floor(Math.random() * (r[1] - r[0] + 1)); };
@@ -48,6 +51,7 @@ if (S.hp == null) S.hp = S.run && S.run.hp != null ? S.run.hp : null;   // null 
 S.bag = S.bag || [];
 S.book = S.book || {};      // Card Book: ids of cards used in an adventure
 S.loot = S.loot || [];      // loot bag: [{id,n}], see LOOT in data.js
+S.gear = S.gear || { bag: [], eq: {} };      // equipment bag and what each hero wears, see js/gear.js
 if (S.eqUp == null) S.eqUp = true;          // Equip tab: true = the My Equipment panel is pulled up (stats hidden)
 S.up = S.up || {};
 if (!S.abMig) { S.abMig = 1; if (S.arc > 0 || S.coins > 0 || S.run || Object.keys(S.up).length) for (const h of HEROES.slice(0, 3)) { S.up[h.id] = S.up[h.id] || {}; if (!S.up[h.id].ab) S.up[h.id].ab = { b: 1, u: 1 }; } }      // Step 4d-4a: every hero's ability starts at rank 0; saves that already played keep the rank 1 the first three heroes used to own
@@ -68,11 +72,12 @@ function defLv(base, L, cap) {                                            // blo
   const s0 = base / (base + T.DEF_K), c = Math.max(cap, s0), s = Math.min(c, s0 + (c - s0) * L / (10 * DEF_ARCS)); return s / (1 - s) * kNow();
 }
 function heroBase(h = hero()) {                 // base stats + Upgrade tab (core % of this hero's base, then its specials)
-  const p = Object.assign({}, HERO_BASE, (ROLES[h.role] || {}).base, h.base);
+  const p = Object.assign({}, HERO_BASE, (ROLES[h.role] || {}).base, h.base), b0 = Object.assign({}, p);
   for (const k in UP_CORE) { const c = UP_CORE[k], o = upOf(h.id, k);
     if (c.hybrid) { const rc = ROLES[h.role] || {}, cp = h.defCap || rc.defCap || .25, cm = h.mdefCap || rc.mdefCap || cp; p.def = defLv(p.def, o.u, cp); p.mdef = defLv(p.mdef, o.m, cm); } else { p[c.stat] *= 1 + c.per * o.u; if (c.stat === 'atk') p.mp *= 1 + c.per * o.u; } }        // the ATK upgrade also raises Magic Power (the attack stat of magical heroes); DEF follows defLv (hybrid: Physical and Magical have their own switched-on levels)
   for (const k of h.sp || []) UP_SPECIAL[k].f(p, Math.min(UP_SPECIAL[k].max, upOf(h.id, k).u));
   if (h.ab && upOf(h.id, 'ab').u > 0) UP_ABILITY[h.ab].f(p, upOf(h.id, 'ab').u);          // hero ability (Character special), rank 1..5 (rank 0 does nothing)
+  gearApply(p, h, b0);          // equipped gear (js/gear.js)
   return p;
 }
 // every stat of a hero build, even the empty ones (Equip + Upgrade tabs); b = a heroBase() result
@@ -630,6 +635,7 @@ async function fightCore(e, planted, team) {        // planted = the creature is
   log(`You defeated ${e.name}${grp.length > 1 ? ' and ' + (grp.length - 1) + ' more' : ''}! +${coins} coins${junk ? ', +' + junk + ' scrap' : ''}, ${e.boss ? '' : ', +' + xp + ' EXP'}` + (Math.random() < T.FOOD_DROP || e.boss ? '. It dropped ' + findFood(e.boss ? 2 : 1, true) : ''));
   if (p.fruitluck && Math.random() < p.fruitluck) log("Forager's Luck: " + findFood(1), 'good');      // Forager's Luck
   if (e.boss || Math.random() < (e.elite ? T.LOOT_ELITE : T.LOOT_FIGHT)) log(findLoot(e.boss ? T.KEEP_BOSS : T.KEEP_DROP), 'good');      // Step 5b: loot drop (a boss always drops)
+  { const g = findGear(e.boss ? 1 : e.elite ? T.GEAR_ELITE : T.GEAR_FIGHT); if (g) log(g, 'good'); }      // gear drop (js/gear.js)
   showStats(); await wait(700);
   if (!e.boss) await gainXp(xp);
   if (!e.boss && p.freePick && Math.random() < p.freePick) { log("Fortune's Favourite: a free card pick!", 'good'); await chooseCard(); }                                  // bosses give no EXP / skill pick (the run resets after them)
@@ -825,7 +831,7 @@ async function event(type) {
   const p = stats(), a = S.arc;
   if (type === 'treasure') {
     const c = Math.round(rnd(8, 16) * T.COIN_MUL * (1 + .5 * a) * p.coinMul), j = 1 + Math.floor(Math.random() * 2);
-    gain(c, j); Scene.float('+' + c, '#ffd23f', 'hero'); GSFX('gem'); log(pick(EVENTS.treasure) + ` +${c} coins, +${j} scrap.` + (Math.random() < T.LOOT_FOOD ? ' ' + findFood(1) : '') + ' ' + findLoot(T.KEEP_TREASURE));
+    gain(c, j); Scene.float('+' + c, '#ffd23f', 'hero'); GSFX('gem'); log(pick(EVENTS.treasure) + ` +${c} coins, +${j} scrap.` + (Math.random() < T.LOOT_FOOD ? ' ' + findFood(1) : '') + ' ' + findLoot(T.KEEP_TREASURE) + ' ' + findGear(T.GEAR_TREASURE));
   } else if (type === 'berries') {
     const got = findFood(1 + (Math.random() < .5 ? 1 : 0)); GSFX('magic'); log(pick(EVENTS.berries) + ' ' + got);
   } else if (type === 'trap') {
@@ -940,6 +946,7 @@ function newRun() {
 }
 async function startOrContinue() {
   if (busy) return;
+  if (!run && heroAway()) return message('Away', hero().name + ' is away on an expedition.');
   if (!run) newRun();
   else {
     if (S.hunger <= 0 && !await ask('Starving!', 'You have no hunger left. Every step will cost ' + Math.round(T.STARVE_HP * 100) + '% of your max HP until you eat or rest. Go anyway?', 'Go')) return;
@@ -981,10 +988,10 @@ async function nextStep() {
 function rest() { if (mode !== 'run' || busy) return; Scene.dismissNpc(); log('You stop to rest.', 'muted'); run.starveOk = false; { const c = stats().campfire; run.effects = run.effects.filter(x => x.tag !== 'campfire'); if (c) { run.effects.push({ stat: 'atk', mult: 1 + .15 * c, fights: 1, tag: 'campfire', src: 'Campfire Tales' }); log('Campfire Tales: +' + 15 * c + '% ATK for the next fight.', 'good'); } } setMode('rest'); save(); SFX('close_001'); }
 async function lose() {
   const d = run.day, lv = run.lv; GSFX('hurt'); Scene.heroDie(); log('You fell...', 'warn');
-  bookSync(); run = S.run = null; S.hp = stats().maxhp;                 // for now a defeat brings HP back to full
+  bookSync(); run = S.run = null; const gearNote = gearHome(); S.hp = stats().maxhp;                 // for now a defeat brings HP back to full (gear from the loot bag moves to the equipment bag first)
   let lost = 0; S.bag.forEach(s => { for (let i = s.n; i > 0; i--) if (Math.random() < T.LOSE_FOOD) { s.n--; lost++; } }); S.bag = S.bag.filter(s => s.n > 0); renderBag();
   save(); await new Promise(r => setTimeout(r, 1000));
-  await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and scrap you found are kept.` + (lost ? `<br>${lost} fruit fell out of your backpack.` : ''), 'Back to Day 1');
+  await message('You fell!', `Day ${d} of ${stage(S.arc).name}, level ${lv}.<br>Your run level and skills are lost.<br>Coins and scrap you found are kept.` + (lost ? `<br>${lost} fruit fell out of your backpack.` : '') + gearNote, 'Back to Day 1');
   Scene.clearEnemy(); setMode('idle');
 }
 // ---------- arc skills (Step 4c-5a) ----------
@@ -1024,8 +1031,8 @@ $('arcPanel').addEventListener('change', ev => { const r = ev.target.closest('[d
 document.querySelector('.tab[data-p="skills"]').addEventListener('click', renderArcSkills); renderArcSkills();
 async function arcCleared() {
   const name = stage(S.arc).name; GSFX('magic'); log(name + ' cleared!', 'good');
-  bookSync(); run = S.run = null; S.arc++; save();
-  await message('Arc cleared!', `You beat ${name}!<br>` + (S.arc === 1 ? 'The Boar King is gone. The farms along Meadow Road are safe at last.<br>' : '') + `Next: ${stage(S.arc).name}.`, 'Continue');
+  bookSync(); run = S.run = null; S.arc++; const gearNote = gearHome(); save();
+  await message('Arc cleared!', `You beat ${name}!<br>` + (S.arc === 1 ? 'The Boar King is gone. The farms along Meadow Road are safe at last.<br>' : '') + `Next: ${stage(S.arc).name}.` + gearNote, 'Continue');
   Scene.clearEnemy(); setMode('idle');
   if (S.arc === 1 && !S.asks.own.length) await arcPick();       // the first Arc 1 clear: choose a permanent arc skill
 }
@@ -1065,6 +1072,7 @@ function chalShowCards() {
   });
 }
 async function bossChallenge() {
+  if (heroAway()) return message('Boss Challenge', hero().name + ' is away on an expedition.');
   if (busy || run || S.run || mode !== 'idle' || S.arc < 1) return;
   const ch = await chalMenu(); if (!ch) return;
   const reward = chalForced() != null;
@@ -1149,12 +1157,13 @@ $('resume').onclick = () => setPause(false);
 $('abandon').onclick = async () => {
   if (!await ask('Abandon run?', 'Your hero goes back to Day 1.', 'Yes')) return;
   if (!await ask('Are you sure?', 'Your run level and skills will be lost. Coins, scrap and equipment are kept.', 'Abandon')) return;
-  bookSync(); run = S.run = null; save(); paused = false; frozen = false; syncPause(); $('pauseOv').classList.remove('on'); closeTalk(); Scene.clearEnemy(); setBusy(false); setMode('idle');
+  bookSync(); run = S.run = null; const gearNote = gearHome(); save(); paused = false; frozen = false; syncPause(); $('pauseOv').classList.remove('on'); closeTalk(); Scene.clearEnemy(); setBusy(false); setMode('idle');
+  if (gearNote) message('Equipment', gearNote.replace(/^<br>/, ''));
 };
 
 // ---------- hero select (Equip tab: < and > swap the hero between runs) ----------
 const heroLine = h => (ROLES[h.role] ? ROLES[h.role].n + ' · ' : '') + h.info;
-function applyHero() { const h = hero(); Scene.setHero(h); $('heroName').textContent = h.name; $('heroInfo').textContent = heroLine(h); showStats(); }
+function applyHero() { const h = hero(); Scene.setHero(h); $('heroName').textContent = h.name; $('heroInfo').textContent = heroLine(h); showStats(); if (typeof renderGear === 'function') renderGear(); }
 function swapHero(d) {
   if (run) { $('heroInfo').textContent = 'Heroes can only be swapped between runs.'; SFX('back_001'); setTimeout(() => $('heroInfo').textContent = heroLine(hero()), 2200); return; }
   S.hero = HEROES[(HEROES.indexOf(hero()) + d + HEROES.length) % HEROES.length].id; save(); applyHero(); SFX('click_001');

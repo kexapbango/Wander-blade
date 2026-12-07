@@ -52,14 +52,14 @@ function renderLoot() {
   const s = S.loot[lootSel], f = s && LOOT[s.id], n = s ? (lootAll ? s.n : 1) : 0, junk = f && f.kind === 'junk';
   $('lootInfo').innerHTML = f ? `<b>${f.name}</b> ×${s.n}<br>${junk ? `Sells for ${f.coins} coins or makes ${f.scrap} scrap each.` : f.info}` : (S.loot.length ? 'Tap an item.' : 'Empty. Loot you find goes here.');
   $('lootSell').style.display = $('lootScrap').style.display = junk || !f ? '' : 'none';
-  $('lootSell').disabled = $('lootScrap').disabled = !f; $('lootDrop').disabled = !f;
+  $('lootSell').disabled = $('lootScrap').disabled = !f; $('lootDrop').disabled = !f || f.kind === 'gear';      // gear is never thrown away
   $('lootSell').textContent = f ? `Sell +${f.coins * n || 0}` : 'Sell';
   $('lootScrap').textContent = f ? `Scrap +${f.scrap * n || 0}` : 'Scrap';
   $('lootAll').textContent = lootAll ? 'Whole stack' : 'One at a time';
   $('lootN').textContent = S.loot.reduce((x, s) => x + s.n, 0);
 }
 function lootAct(kind) {                     // 'sell' | 'scrap' | 'drop' on the selected stack (one item or the whole stack)
-  const s = S.loot[lootSel]; if (!s) return; const f = LOOT[s.id], n = lootAll ? s.n : 1;
+  const s = S.loot[lootSel]; if (!s) return; const f = LOOT[s.id], n = lootAll ? s.n : 1; if (f.kind === 'gear') return;
   if (kind === 'sell' && f.kind === 'junk') { S.coins += f.coins * n; Scene.float('+' + f.coins * n + ' coins', '#ffd34e', 'hero'); GSFX('coin'); }
   else if (kind === 'scrap' && f.kind === 'junk') { S.junk += junkRoll(f.scrap * n); GSFX('magic'); }
   else if (kind !== 'drop') return;

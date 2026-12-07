@@ -135,6 +135,19 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5d', lines: [
+    'Gear drops in the adventure: fights, elites, treasure and bosses can drop gear into the loot bag (a boss always does). It moves to your equipment when the run ends. Higher arcs give better rarities.',
+    'New Expedition entry in the menu: send a hero out alone for an hour and he comes back with gear. He cannot adventure while he is away.',
+    'Debug menu: new entries for a gear drop and to finish the expedition.',
+  ] },
+  { v: '5c', lines: [
+    'Gear: the Equip tab has six gear slots around your hero (weapon, off-hand, accessory, head, armor, boots) and an equipment bag. Tap an item to equip it. Gear adds a small bonus to your stats and can be changed between runs.',
+    'Merge copies of the same gear into the next rarity: 3 Common, 4 Rare or 5 Epic.',
+    'Debug menu: new entries to give gear and to clear all gear.',
+  ] },
+  { v: '5b-M1g', lines: [
+    'Debug menu: the coin entry now gives 10000 coins (it gave 500), and there is a new entry to empty your coins.',
+  ] },
   { v: '5b-M1f', lines: [
     'Cards that say +X% ATK or +X% DEF (Might, Fortify, Glass Cannon, Endless Combo, Borrowed Power, Well Fed, Veteran, Heavy Pockets, Hoarder, Shield Bash) now add their percentages with each other and with the other buffs, instead of multiplying. Stacking several is weaker than before; Fortify at level 2 is +100% DEF, not x2.25.',
     'ATK cards now also raise a mage\'s Magic Power, and your allies take their ATK and DEF from your buffed stats again.',
@@ -245,6 +258,9 @@ const GLOSSARY = [
   ['Core, Specials, Character special', 'y', 'Core upgrades (HP, attack, DEF) grow every hero. Specials are a hero\'s own stats, up to 10 levels. The Character special is a hero ability with ranks 0 to 5.'],
   ['Arc skill', 'g', 'A permanent skill won by clearing an arc. You can use one at a time, and pick its variant in the Skills tab between adventures.'],
   ['Threat', 'b', 'The higher it is, the more enemy attacks are aimed at that unit instead of its teammates.'],
+  ['Gear', 'y', 'Six slots: weapon, off-hand, head, armor, boots, accessory. Each item adds a small bonus to your stats. Change it on the Equip tab between runs.'],
+  ['Expedition', 'g', 'Send one hero out alone for an hour (also while the app is closed). He comes back with gear for your equipment, but cannot adventure while he is away.'],
+  ['Merge', 'g', 'Turns copies of the same gear into one of the next rarity: 3 Common, 4 Rare or 5 Epic.'],
 ];
 // Keyword colours (Step 4d-6b): words in descriptions get their colour from the TEXT: damage / ATK red, DEF and blocking blue, healing green, crit and combo gold, magic purple.
 const KW = [[/Physical DEF|Magical DEF|hybrid DEF|damage blocked|halve a hit|DEF|MDEF|block|Block/g, 'b'], [/crit damage|crit chance|crit|combo|Combo|Crit/g, 'y'], [/Magic Power|magic|Magic/g, 'm'], [/[Hh]eals?|healing|lifesteal|Lifesteal|Spellvamp|shield|Shield|max HP|HP/g, 'g'], [/lose \d+% max HP|Costs? \d+% (?:of current |max )HP|[Dd]amage|ATK|attack/g, 'r']];
@@ -287,9 +303,9 @@ const STATS = [
 ];
 
 const HEROES = [
-  { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye', cards:['deadeye'] },
-  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep', cards:['shadowdancer'], counters:true },
-  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve', cards:['unbreakable'] },
+  { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            fams:['bow', 'quiver', 'charm'], base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye', cards:['deadeye'] },
+  { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', fams:['dagger', 'charm'], base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep', cards:['shadowdancer'], counters:true },
+  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           fams:['sword'], base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve', cards:['unbreakable'] },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 
