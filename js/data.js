@@ -135,6 +135,17 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-h', lines: [
+    'Axes, cudgels, daggers and staves are now gripped by the grip like swords (debug fit screen only).',
+  ] },
+  { v: '5e-g', lines: [
+    'Combat and card picks moved into their own files. The game plays the same.',
+    'Project notes shortened.',
+  ] },
+  { v: '5e-f', lines: [
+    'Weapons sit better in the hand: swords, sabers and daggers are gripped by the grip instead of the guard, spears are longer and held like the Warden\'s own spear, and three more swords were turned around (debug fit screen only).',
+    'Project notes cleaned up.',
+  ] },
   { v: '5e-e', lines: [
     'Curved weapons now face the right way: the cutting edge is down and the tip curls up (the crescent sword, two spears and a saber were upside down; debug fit screen only).',
   ] },

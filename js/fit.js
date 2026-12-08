@@ -5,7 +5,7 @@
   const FS = { hero: 'ranger3', fam: 'sword', d: 1, img: 0, anim: 'idle', t: .3, play: false, scope: 'fam', orig: false, zoom: 1 };
   const LAYERS = ['fam', 'des', 'rig', 'rigdes'];
   const LNAME = { fam: 'Family default', des: 'This design', rig: 'This hero', rigdes: 'Hero + design' };
-  const SL = [['gx', 'Grip X', 0, 1, .01], ['gy', 'Grip Y', 0, 1, .01], ['ang', 'Angle', -180, 180, 1], ['len', 'Size', 40, 800, 5], ['x', 'Nudge X', -200, 200, 1], ['y', 'Nudge Y', -200, 200, 1]];
+  const SL = [['gx', 'Grip X', 0, 1, .01], ['gy', 'Grip Y', 0, 1, .01], ['ang', 'Angle', -180, 180, 1], ['len', 'Size', 40, 800, 5], ['x', 'Nudge X', -200, 200, 1], ['y', 'Nudge Y', -200, 200, 1], ['dx', 'Hold shift (swap)', -100, 100, 1]];
   const ANIMS = ['idle', 'attack', 'throw', 'walk'];
   let el, cv, ctx, raf = 0, last = 0;
   const heroName = id => (HEROES.find(h => h.id === id) || {}).name || id;

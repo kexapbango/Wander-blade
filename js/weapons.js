@@ -31,8 +31,12 @@ const WDESIGN = { sword: 1, saber: 1, axe: 1, cudgel: 1, spear: 1, dagger: 1, bo
 // flip = 1 mirrors the picture; x, y = a nudge of the hand in design units (y down); top = 1 draws the weapon in front of the whole hero, 0 in the weapon part's own place in the rig's order.
 // Layers, the most specific wins: base -> family default (WFAM) -> WFIT.fam -> WFIT.des['family:design'] -> WFIT.rig['hero:family'] -> WFIT.rigdes['hero:family:design'].
 // hand = 1 forces the hand fit even where the weapon would swap in (an exception).
-const W_BASE = { gx: .02, gy: .52, ang: -90, len: 400, flip: 0, x: 64, y: 64, top: 1, hand: 0 };      // the standard melee box: the hilt is at (.02, .52) and the box is drawn 1:1
+const W_BASE = { gx: .02, gy: .52, ang: -90, len: 400, flip: 0, x: 64, y: 64, top: 1, hand: 0, dx: 0 };      // the standard melee box: the hilt is at (.02, .52) and the box is drawn 1:1
 const WFAM = {
+  // HOLD: the hand must grip the middle of the grip, not the guard. Every held melee family uses the sword's grip (middle at x 43 of the 400 box) except the saber (36) and the spear (gripped 80 in: the packer puts its butt at 28, as on the Warden's own spear, so the butt sits 52 px behind the hand and shows a little below it, wanted).
+  // hand-fit weapons put that point on the hand (gx = grip / 400); a swapped weapon (the Warden) is moved along by dx = 80 - grip, because his hand sits 80 px along the part (the rig's own spear: dx 0).
+  sword: { gx: .11, dx: 37 }, axe: { gx: .11, dx: 37 }, cudgel: { gx: .11, dx: 37 }, dagger: { gx: .11, dx: 37 }, staff: { gx: .11, dx: 37 },
+  saber: { gx: .09, dx: 44 }, spear: { gx: .2 },
   bow: { gx: .68, gy: .5, len: 320 },        // the bow box: the grip is at (137, 160) of 200 x 320
   // the shield is an OFF-HAND item: it hangs on the rig's rear Right Hand, in front of everything, and replaces no weapon part. The numbers are copied from the Valkyrie rig (her Shield part, 160 x 160, pivot at the top-left,
   // measured against her Right Hand in her idle pose: x -42.6, y 14.5 in the hand's own axes, turned 19.1 degrees); the hero rigs have the same hand layout.
