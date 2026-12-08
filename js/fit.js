@@ -88,7 +88,7 @@
     $('fAnim').innerHTML = '<span>Pose</span>' + ANIMS.filter(a => Rig.has(FS.hero, a)).map(a => chip('anim', a, a, FS.anim === a)).join('');
     $('fFam').innerHTML = '<span>Weapon family (the game uses the red-framed design)</span>' + WFAMS.map(f => chip('fam', f, WPACK[f].name, FS.fam === f)).join('');
     $('fUse').innerHTML = chip('use', 1, WDESIGN[FS.fam] === FS.d ? 'Design ' + FS.d + ' is used in the game' : 'Use design ' + FS.d + ' in the game', WDESIGN[FS.fam] === FS.d) +
-      Array.from({ length: WPACK[FS.fam].cols }, (_, i) => chip('img', i, 'Look ' + (i + 1) + (i ? ' (Rare)' : ' (Common)'), FS.img === i)).join('');
+      Array.from({ length: WPACK[FS.fam].cols }, (_, i) => chip('img', i, 'Look ' + (i + 1) + ' (' + ['Common', 'Rare', 'Epic', 'Legendary'][i] + ')', FS.img === i)).join('');
     $('fAct').innerHTML = chip('flip', 1, 'Flip', !!fit().flip) + chip('top', 1, 'In front', !!fit().top) + chip('hand', 1, 'Hand fit (exception)', !!fit().hand) + chip('clear', 1, 'Clear this exception', false);
     $('fTag').innerHTML = `<span>What ${heroName(FS.hero)}'s own weapon part really is (rig part "${WRIG[FS.hero].part}")</span><select>${WFAMS.map(f => `<option value="${f}" ${WRIG[FS.hero].tag === f ? 'selected' : ''}>${WPACK[f].name}</option>`).join('')}</select>`;
     drawThumbs(); chipsScope(); renderSrc(); syncSliders();

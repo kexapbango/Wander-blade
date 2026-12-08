@@ -4,6 +4,7 @@
 // Anim names: idle, blink, walk, run, attack, throw, hurt, die, taunt, jump (a rig may lack some; run falls back to walk, then idle).
 // wp = optional weapon (last argument): { name: the weapon part it replaces, at: the part it hangs on (default: name; a hand is better, its origin is the hand's corner), hide: [part names to skip], img, sx, sy, sw, sh (the picture cell), gx, gy, ang, len, flip, x, y (the fit, see js/weapons.js),
 //   swap: 1 draws the weapon picture in the part's own box with the part's own place, pivot and alpha (the sheet cell must have the part's size; no fit numbers used),
+//   slash, slashAt: scale the rig's SlashFX part by `slash` about the rig point `slashAt` (the slash follows the weapon's length); name: null = an off-hand item that replaces no part (the shield),
 //   top: 1 draws the weapon in front of every part (else in the weapon part's own place in the rig's order), always: draw even where the rig's own part is hidden, mark: draw the grip cross }. It is drawn in place of the part called `name`, with that part's position and angle.
 // ov = optional pose overrides on top of the animation: { 'Left Arm': { ang, x, y }, ... }. The key is the name of a PART (as in the .scml);
 //   the offset is added to the BONE that part hangs on, so the arm swings together with its hand. ang = degrees (counter-clockwise), x/y in Spriter units.
@@ -62,9 +63,14 @@ const Rig = (() => {
     if (wp.mark) { const r = 9 / k; ctx.strokeStyle = '#ff2d55'; ctx.lineWidth = 2.2 / k; ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke(); }
     ctx.restore();
   }
+  function slashed(o, wp) {        // the slash part scaled by wp.slash about the rig point wp.slashAt
+    const k = wp.slash, c = wp.slashAt || [0, 0];
+    return Object.assign({}, o, { x: c[0] + (o.x - c[0]) * k, y: c[1] + (o.y - c[1]) * k, sx: o.sx * k, sy: o.sy * k });
+  }
   function paint(ctx, id, objs, x, feet, face, S, alpha, wp) {
     const m = RIGS[id], im = imgs(id), at = wp && (wp.at || wp.name); let wo = null;
-    for (const o of objs) {
+    for (const o0 of objs) {
+      const o = wp && wp.slash && o0.n === 'SlashFX' ? slashed(o0, wp) : o0;       // the slash follows the weapon's drawn length
       if (wp) {
         if (wp.hide && wp.hide.includes(o.n)) continue;
         if (!wp.swap) {                                                 // (a swapped weapon is drawn below, in the part's own box)

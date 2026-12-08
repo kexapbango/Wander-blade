@@ -3,13 +3,13 @@
 // Rules are in GAME_DESIGN 12 (weapon art, defaults and exceptions); sheets are made by tools/pack_weapons.py into assets/weapons/<family>.png.
 
 // The cells are the rigs' STANDARD weapon boxes (held melee weapons 400 x 128 with the hilt at the left end, bows 200 x 320), so a weapon replaces a rig's own weapon part by a plain image swap (tools/pack_weapons.py).
-// One sheet per family: a grid, column = image - 1, row = design - 1, every cell w x h. cols = how many of the 5 images are packed (the ladder: image = starting rarity + 1).
+// One sheet per family: a grid, column = image - 1, row = design - 1, every cell w x h. cols = how many images are packed: 4 = Common, Rare, Epic, Legendary (the ladder: image = starting rarity + 1; the 5th, Mythic, is a placeholder and not packed).
 const WPACK = {
-  sword:  { w: 400, h: 128, cols: 2, rows: 8, name: 'Sword' },  saber: { w: 400, h: 128, cols: 2, rows: 8, name: 'Saber' },
-  axe:    { w: 400, h: 128, cols: 2, rows: 8, name: 'Axe' },    cudgel: { w: 400, h: 128, cols: 2, rows: 8, name: 'Cudgel' },
-  spear:  { w: 400, h: 128, cols: 2, rows: 8, name: 'Spear' },  dagger: { w: 400, h: 128, cols: 2, rows: 8, name: 'Dagger' },
-  bow:    { w: 200, h: 320, cols: 2, rows: 8, name: 'Bow' },    staff: { w: 400, h: 128, cols: 2, rows: 8, name: 'Staff' },
-  shield: { w: 160, h: 160, cols: 2, rows: 8, name: 'Shield' },
+  sword:  { w: 400, h: 128, cols: 4, rows: 8, name: 'Sword' },  saber: { w: 400, h: 128, cols: 4, rows: 8, name: 'Saber' },
+  axe:    { w: 400, h: 128, cols: 4, rows: 8, name: 'Axe' },    cudgel: { w: 400, h: 128, cols: 4, rows: 8, name: 'Cudgel' },
+  spear:  { w: 400, h: 128, cols: 4, rows: 8, name: 'Spear' },  dagger: { w: 400, h: 128, cols: 4, rows: 8, name: 'Dagger' },
+  bow:    { w: 200, h: 320, cols: 4, rows: 8, name: 'Bow' },    staff: { w: 400, h: 128, cols: 4, rows: 8, name: 'Staff' },
+  shield: { w: 160, h: 160, cols: 4, rows: 8, name: 'Shield' },
 };
 const WFAMS = Object.keys(WPACK);
 
@@ -18,8 +18,10 @@ const WFAMS = Object.keys(WPACK);
 const WRIG = {
   ranger1: { part: 'Bow',   box: [200, 320], at: 'Left Hand', tag: 'bow',   hide: ['Arrow'] },
   ranger2: { part: 'Bow',   box: [200, 320], at: 'Left Hand', tag: 'bow',   hide: ['Arrow'] },
-  ranger3: { part: 'Sword', box: [400, 128], at: 'Left Hand', tag: 'spear', hide: [] },
+  ranger3: { part: 'Sword', box: [400, 128], at: 'Left Hand', tag: 'spear', hide: [], slashAt: [9, 151] },
 };
+// `slashAt` (rigs that have a SlashFX part): the rig point the slash is scaled about when a shorter or longer weapon is held = the weapon hand at rest (design units).
+const W_SLASH_REF = 360;      // the drawn weapon length (px) that the rig's own slash was made for = a sword
 
 // The design (1..8) of each family that the game uses (Arc 1). The fit screen can change it; the export prints the new table.
 const WDESIGN = { sword: 1, saber: 1, axe: 1, cudgel: 1, spear: 1, dagger: 1, bow: 1, staff: 1, shield: 1 };
@@ -31,7 +33,10 @@ const WDESIGN = { sword: 1, saber: 1, axe: 1, cudgel: 1, spear: 1, dagger: 1, bo
 // hand = 1 forces the hand fit even where the weapon would swap in (an exception).
 const W_BASE = { gx: .02, gy: .52, ang: -90, len: 400, flip: 0, x: 64, y: 64, top: 1, hand: 0 };      // the standard melee box: the hilt is at (.02, .52) and the box is drawn 1:1
 const WFAM = {
-  bow: { gx: .68, gy: .5, len: 320 }, shield: { gx: .5, gy: .5, len: 150 },        // the bow box: the grip is at (137, 160) of 200 x 320
+  bow: { gx: .68, gy: .5, len: 320 },        // the bow box: the grip is at (137, 160) of 200 x 320
+  // the shield is an OFF-HAND item: it hangs on the rig's rear Right Hand, in front of everything, and replaces no weapon part. The numbers are copied from the Valkyrie rig (her Shield part, 160 x 160, pivot at the top-left,
+  // measured against her Right Hand in her idle pose: x -42.6, y 14.5 in the hand's own axes, turned 19.1 degrees); the hero rigs have the same hand layout.
+  shield: { gx: 0, gy: 0, len: 160, ang: 19.1, x: -42.6, y: 14.5, hand: 1, top: 1, at: 'Right Hand' },
 };
 const WFIT = { fam: {}, des: {}, rig: {'ranger2:dagger': { len: 300 }}, rigdes: {} };       // the Scout's dagger hangs on his hand (his rig part is a bow), a bit shorter than the box size
 
@@ -72,6 +77,8 @@ function weaponArt(itemId, origin) {
 function weaponSpec(rig, fam, d, imgIdx, extra) {
   const wr = WRIG[rig]; if (!wr || !WPACK[fam]) return null;
   const f = weaponFit(rig, fam, d), c = weaponCell(fam, d, imgIdx), p = WPACK[fam];
-  const swap = !f.hand && p.w === wr.box[0] && p.h === wr.box[1];          // same box as the rig's own part: a plain image swap
-  return Object.assign({ name: wr.part, at: wr.at, hide: swap || fam === 'bow' ? [] : wr.hide, swap }, c, f, extra || {});
+  const off = fam === 'shield';                                          // the off-hand item: hangs on the other hand, no rig part is replaced
+  const swap = !off && !f.hand && p.w === wr.box[0] && p.h === wr.box[1];          // same box as the rig's own part: a plain image swap
+  const L = ((WLEN[fam] || [])[d - 1] || [])[c.sx / p.w], slash = off || fam === 'bow' || !L ? 0 : Math.min(1.15, Math.max(.6, L * (swap ? 1 : f.len / Math.max(p.w, p.h)) / W_SLASH_REF));    // the slash follows the drawn length
+  return Object.assign({ name: off ? null : wr.part, at: wr.at, hide: swap || off || fam === 'bow' ? [] : wr.hide, swap, slash, slashAt: wr.slashAt }, c, f, extra || {});
 }

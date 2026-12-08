@@ -135,6 +135,15 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-e', lines: [
+    'Curved weapons now face the right way: the cutting edge is down and the tip curls up (the crescent sword, two spears and a saber were upside down; debug fit screen only).',
+  ] },
+  { v: '5e-d', lines: [
+    'Every axe look is now exactly as long as a sword, including the ones with ring or spiked handles (debug fit screen only).',
+  ] },
+  { v: '5e-c', lines: [
+    'Weapon art now has four looks per weapon (Common to Legendary), axes are as long as swords, the slash follows the weapon\'s length and the shield has a place on the rear hand (debug fit screen only; weapon looks are not in the game yet).',
+  ] },
   { v: '5e-b', lines: [
     'Weapon art is now in the rigs\' standard weapon boxes, so a weapon can replace a hero\'s own weapon part directly (debug fit screen only; weapon looks are not in the game yet).',
   ] },
