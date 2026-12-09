@@ -110,17 +110,17 @@ const Rig = (() => {
     };
     const bt = mk.b.map(b => track(b, b[1], byBone[b[0]], false)), ot = mk.o.map(o => track(o, o[1], own[o[0]] || null, hide.includes(an.tn[o[2]])));
     const ml = sp.keys.map((k, i) => ({ t: k.t, b: mk.b.map((b, j) => [b[0], b[1], bt[j], i]), o: mk.o.map((o, j) => [o[0], o[1], ot[j], i, o[4]]) }));
-    m.anims[name] = { len: sp.len, tn, ml, tl };
+    m.anims[name] = { len: sp.len, tn, ml, tl, der: 1 };       // der: built from the rig's own attack pose (js/xanims.js), not packed and not copied
   }
   // a motion COPIED from a master rig onto another rig of the same type (js/retarget.js). Matched by PART name (bone ids differ between rigs): every bone is named by the first of PRE that hangs on it.
   // Joint angles are the master's own (absolute); a bone's x / y = the target's own idle value + the master's move from its idle (x k, k = master scale / target scale), so each rig keeps its own proportions.
-  // The weapon hand is turned so that a HAND-FIT weapon (weapon axis = the hand part's angle + sp.hold, W_BASE.ang) points where the master's own weapon part (sp.weapon, e.g. the Warden's Sword) points.
-  // Objects (the pictures) keep the target's idle values; the parts named in sp.hide are drawn invisible. Sampled every sp.step ms (25) and at every master key. Stored like a packed animation under `name`.
+  // The weapon hand is turned so that the target's weapon points where the master's own weapon part (sp.weapon, e.g. the Warden's Sword) points: a target that has a part of that name uses it (swap, turn ~0 on the Warden's own family of rigs), any other target holds a HAND-FIT weapon (axis = the hand part's angle + sp.hold, W_BASE.ang).
+  // Objects (the pictures) keep the target's idle values, except the opacity of a part the master also has (the Sword shows and hides as in the master); the parts named in sp.hide are drawn invisible. Sampled every sp.step ms (25) and at every master key. Stored like a packed animation under `name`.
   const PRE = ['Body', 'Head', 'Right Arm', 'Right Hand', 'Left Arm', 'Left Hand', 'Right Leg', 'Left Leg'];
   function retarget(srcId, srcAnim, dstId, name, sp) {
     const S = RIGS[srcId], D = RIGS[dstId], sa = S && S.anims[srcAnim], si = S && S.anims.idle, di = D && D.anims.idle; if (!sa || !si || !di) return;
     sp = sp || {}; const hide = sp.hide || [], step = sp.step || 25, k = S.s / D.s, objAng = (an, n) => { const o = an.ml[0].o.find(q => an.tn[q[2]] === n); return o ? val(an, o, 0, false).ang : null; };
-    const wa = sp.weapon ? objAng(sa, sp.weapon) : null, ha = objAng(di, 'Left Hand'), turn = wa != null && ha != null ? wa - (ha + (sp.hold == null ? -90 : sp.hold)) : 0;     // degrees added to the weapon hand
+    const wa = sp.weapon ? objAng(sa, sp.weapon) : null, ha = objAng(di, 'Left Hand'), wt = sp.weapon ? objAng(di, sp.weapon) : null, turn = wa != null && (wt != null || ha != null) ? wa - (wt != null ? wt : ha + (sp.hold == null ? -90 : sp.hold)) : 0;     // degrees added to the weapon hand
     const mkAt = (an, t) => { let mk = an.ml[0]; for (const q of an.ml) if (q.t <= t) mk = q; return mk; };
     const names = (an, mk) => { const m = {}; for (const o of mk.o) { if (o[1] < 0) continue; const n = an.tn[o[2]], r = PRE.indexOf(n); if (r >= 0 && (!(o[1] in m) || r < PRE.indexOf(m[o[1]]))) m[o[1]] = n; } return m; };
     const sn = names(sa, sa.ml[0]), dn = names(di, di.ml[0]), dm0 = di.ml[0], sref = {};
@@ -136,9 +136,9 @@ const Rig = (() => {
       for (let i = 0; i < keys.length - 1; i++) keys[i][SP] = keys[i + 1][AN] < keys[i][AN] ? -1 : 1;
       tl.push(keys); tn.push(di.tn[b[2]]); return tl.length - 1; });
     const ot = dm0.o.map(o => {
-      const v = val(di, o, 0, false), n = di.tn[o[2]], a = hide.includes(n) ? 0 : v.a;
-      tl.push(ts.map(t => [t, 1, 0, v.x, v.y, v.ang, v.sx, v.sy, a, v.k[PT], v.k[PX], v.k[PY]])); tn.push(n); return tl.length - 1; });
-    D.anims[name] = { len: sa.len, tn, tl, ml: ts.map((t, i) => ({ t, b: dm0.b.map((b, j) => [b[0], b[1], bt[j], i]), o: dm0.o.map((o, j) => [o[0], o[1], ot[j], i, o[4]]) })) };
+      const v = val(di, o, 0, false), n = di.tn[o[2]], al = t => { if (hide.includes(n)) return 0; const q = mkAt(sa, t).o.find(z => sa.tn[z[2]] === n); return q ? val(sa, q, t, false).a : v.a; };
+      tl.push(ts.map(t => [t, 1, 0, v.x, v.y, v.ang, v.sx, v.sy, al(t), v.k[PT], v.k[PX], v.k[PY]])); tn.push(n); return tl.length - 1; });
+    D.anims[name] = { len: sa.len, tn, tl, from: srcId + ':' + srcAnim, ml: ts.map((t, i) => ({ t, b: dm0.b.map((b, j) => [b[0], b[1], bt[j], i]), o: dm0.o.map((o, j) => [o[0], o[1], ot[j], i, o[4]]) })) };
   }
   // the pose the hand-made motions (js/xanims.js) start from = the weapon arm held forward: the hold at the end of the rig's slash (75% of its attack), or the start of a bow rig's attack. null = the rig has no humanoid attack (Body, Left Arm, Left Hand), as the Boar and the NPCs
   function baseAt(id) {

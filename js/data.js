@@ -135,6 +135,18 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-s', lines: [
+    'Every humanoid rig now plays the same slash, spear thrust, bow draw, throw and the new staff cast (debug fit screen; the heroes\' attacks in the game look the same as before).',
+  ] },
+  { v: '5e-r', lines: [
+    'Debug fit screen: a new default staff cast ("cast (default cast)" under Pose): the staff is raised slightly and held, no body lean.',
+  ] },
+  { v: '5e-q', lines: [
+    'Debug fit screen: bow draw and throw "master copy" poses for the Warden and the creatures (under Pose).',
+  ] },
+  { v: '5e-p', lines: [
+    'Debug fit screen: the goblin, orc, ogre and Valkyrie have the "master copy" slash and spear thrust under Pose too.',
+  ] },
   { v: '5e-o', lines: [
     'Debug fit screen: the Archer and the Scout have a "master copy" of the Warden\'s slash and spear thrust under Pose, to compare with the current ones.',
   ] },
