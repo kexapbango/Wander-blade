@@ -135,6 +135,25 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-n', lines: [
+    'Debug fit screen: a new "In-game attack" button under Pose plays the attack the hero uses in the game.',
+    'The Knife Scout\'s dagger now has the standard dagger size (it was shorter).',
+  ] },
+  { v: '5e-m', lines: [
+    'Every hero and creature with a normal body can now play slash, bow draw, spear thrust, staff cast and throw (debug fit screen only, under Pose).',
+  ] },
+  { v: '5e-l', lines: [
+    'The Blade Warden now stabs with his spear instead of slashing.',
+  ] },
+  { v: '5e-k', lines: [
+    'New spear thrust and staff cast attacks for every hero (debug fit screen only, under Pose).',
+  ] },
+  { v: '5e-j', lines: [
+    'Axes are back to their own size: shorter than swords, as drawn (debug fit screen only).',
+  ] },
+  { v: '5e-i', lines: [
+    'Spears are longer (debug fit screen only).',
+  ] },
   { v: '5e-h', lines: [
     'Axes, cudgels, daggers and staves are now gripped by the grip like swords (debug fit screen only).',
   ] },
@@ -334,7 +353,7 @@ const STATS = [
 const HEROES = [
   { id:'ranger1',  role:'ranger',   name:'Forest Archer', spr:'ranger1', camp:'ranger', atkAnim:'attack', ranged:true,  proj:'arrow', info:'Ranged · bow',            fams:['bow', 'quiver', 'charm'], base:{ maxhp:90, atk:21, def:3.2, mdef:3.2, crit:.10 }, sp:['critDmg', 'pierce', 'opening'], ab:'eagleEye', cards:['deadeye'] },
   { id:'ranger2',  role:'assassin', name:'Knife Scout',   spr:'ranger2', camp:'ranger', atkAnim:'throw',  ranged:true,  proj:'knife', info:'Ranged · thrown knives', fams:['dagger', 'charm'], base:{ maxhp:105, atk:11, def:3.2, mdef:3.2, crit:.15, combo:.2, comboMax:1, dodge:.15 }, sp:['combo', 'crit', 'dodge'], ab:'shadowStep', cards:['shadowdancer'], counters:true },
-  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'attack', ranged:false,                info:'Melee · sword',           fams:['sword'], base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve', cards:['unbreakable'] },
+  { id:'ranger3',  role:'tank',     name:'Blade Warden',  spr:'ranger3', camp:'ranger', atkAnim:'thrust', ranged:false,                info:'Melee · sword',           fams:['sword'], base:{ maxhp:145, atk:8, def:15, mdef:15, block:.1, threat:2.5, guard:.3 }, sp:['block', 'lastStand', 'secondWind'], ab:'ironResolve', cards:['unbreakable'] },
   { id:'wanderer', name:'Old Wanderer',  legacy:true,                    ranged:false,                info:'Melee · legacy hero',     base:{} },
 ];
 

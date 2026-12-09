@@ -2,12 +2,13 @@
 // Classic script, loaded after js/debug.js; reads js/weapons.js (data and resolver) and Rig.draw's weapon argument (js/rig.js). It builds its own overlay #fitOv.
 // Numbers made here are kept in this browser (localStorage 'wanderblade_wfit') and take effect in the game at once; "Export" prints them as text to paste into js/weapons.js.
 (() => {
-  const FS = { hero: 'ranger3', fam: 'sword', d: 1, img: 0, anim: 'idle', t: .3, play: false, scope: 'fam', orig: false, zoom: 1 };
+  const FS = { hero: 'ranger3', fam: 'sword', d: 1, img: 0, anim: 'idle', real: false, t: .3, play: false, scope: 'fam', orig: false, zoom: 1 };
   const LAYERS = ['fam', 'des', 'rig', 'rigdes'];
   const LNAME = { fam: 'Family default', des: 'This design', rig: 'This hero', rigdes: 'Hero + design' };
   const SL = [['gx', 'Grip X', 0, 1, .01], ['gy', 'Grip Y', 0, 1, .01], ['ang', 'Angle', -180, 180, 1], ['len', 'Size', 40, 800, 5], ['x', 'Nudge X', -200, 200, 1], ['y', 'Nudge Y', -200, 200, 1], ['dx', 'Hold shift (swap)', -100, 100, 1]];
-  const ANIMS = ['idle', 'attack', 'throw', 'walk'];
+  const ANIMS = ['idle', 'attack', 'slash', 'draw', 'thrust', 'cast', 'throw', 'walk'];
   let el, cv, ctx, raf = 0, last = 0;
+  const realAnim = id => (HEROES.find(h => h.spr === id) || {}).atkAnim || 'attack';       // the attack the game plays for this rig (hero data; creatures use 'attack')
   const heroName = id => (HEROES.find(h => h.id === id) || {}).name || id;
   const scopeKey = (sc = FS.scope) => ({ fam: FS.fam, des: FS.fam + ':' + FS.d, rig: FS.hero + ':' + FS.fam, rigdes: FS.hero + ':' + FS.fam + ':' + FS.d })[sc];
   const has = sc => !!WFIT[sc][scopeKey(sc)];
@@ -45,7 +46,7 @@
     $('fReset').onclick = async () => { if (await ask('Forget your numbers?', 'Deletes the fit numbers, chosen designs and tags saved in this browser, and reloads.', 'Forget')) { wLocalClear(); location.reload(); } };
     el.addEventListener('click', e => {
       const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a, v = b.dataset.v;
-      if (a === 'hero') FS.hero = v; else if (a === 'anim') FS.anim = v; else if (a === 'fam') { FS.fam = v; FS.d = WDESIGN[v]; FS.img = 0; }
+      if (a === 'hero') { FS.hero = v; if (FS.real) FS.anim = realAnim(v); } else if (a === 'anim') { FS.anim = v; FS.real = false; } else if (a === 'real') { FS.real = true; FS.anim = realAnim(FS.hero); } else if (a === 'fam') { FS.fam = v; FS.d = WDESIGN[v]; FS.img = 0; }
       else if (a === 'img') FS.img = +v; else if (a === 'scope') FS.scope = v; else if (a === 'zoom') FS.zoom = +v;
       else if (a === 'orig') FS.orig = !FS.orig;
       else if (a === 'flip') edit('flip', fit().flip ? 0 : 1); else if (a === 'top') edit('top', fit().top ? 0 : 1); else if (a === 'hand') { edit('hand', fit().hand ? 0 : 1); renderAll(); }
@@ -85,7 +86,8 @@
   }
   function renderAll() {
     $('fHero').innerHTML = '<span>Hero</span>' + Object.keys(WRIG).map(h => chip('hero', h, heroName(h), FS.hero === h)).join('') + chip('orig', 1, 'Original part', FS.orig, '') + [1, 1.6].map(z => chip('zoom', z, 'Zoom ' + z, FS.zoom === z)).join('');
-    $('fAnim').innerHTML = '<span>Pose</span>' + ANIMS.filter(a => Rig.has(FS.hero, a)).map(a => chip('anim', a, a, FS.anim === a)).join('');
+    const ra = realAnim(FS.hero);
+    $('fAnim').innerHTML = '<span>Pose</span>' + (Rig.has(FS.hero, ra) ? chip('real', 1, 'In-game attack (' + ra + ')', FS.real) : '') + ANIMS.filter(a => Rig.has(FS.hero, a)).map(a => chip('anim', a, a, FS.anim === a && !FS.real)).join('');
     $('fFam').innerHTML = '<span>Weapon family (the game uses the red-framed design)</span>' + WFAMS.map(f => chip('fam', f, WPACK[f].name, FS.fam === f)).join('');
     $('fUse').innerHTML = chip('use', 1, WDESIGN[FS.fam] === FS.d ? 'Design ' + FS.d + ' is used in the game' : 'Use design ' + FS.d + ' in the game', WDESIGN[FS.fam] === FS.d) +
       Array.from({ length: WPACK[FS.fam].cols }, (_, i) => chip('img', i, 'Look ' + (i + 1) + ' (' + ['Common', 'Rare', 'Epic', 'Legendary'][i] + ')', FS.img === i)).join('');

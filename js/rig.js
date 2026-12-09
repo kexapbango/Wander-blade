@@ -4,7 +4,7 @@
 // Anim names: idle, blink, walk, run, attack, throw, hurt, die, taunt, jump (a rig may lack some; run falls back to walk, then idle).
 // wp = optional weapon (last argument): { name: the weapon part it replaces, at: the part it hangs on (default: name; a hand is better, its origin is the hand's corner), hide: [part names to skip], img, sx, sy, sw, sh (the picture cell), gx, gy, ang, len, flip, x, y (the fit, see js/weapons.js),
 //   swap: 1 draws the weapon picture in the part's own box with the part's own place, pivot and alpha (the sheet cell must have the part's size; no fit numbers used),
-//   dx (swap only): moves the picture along the weapon (design units) so the hand holds the grip's middle,
+//   dx (swap only): moves the picture along the weapon (design units) so the hand holds the grip's middle, ext (swap only): cell width / box width (a wider cell reaches past the part's tip side),
 //   slash, slashAt: scale the rig's SlashFX part by `slash` about the rig point `slashAt` (the slash follows the weapon's length); name: null = an off-hand item that replaces no part (the shield),
 //   top: 1 draws the weapon in front of every part (else in the weapon part's own place in the rig's order), always: draw even where the rig's own part is hidden, mark: draw the grip cross }. It is drawn in place of the part called `name`, with that part's position and angle.
 // ov = optional pose overrides on top of the animation: { 'Left Arm': { ang, x, y }, ... }. The key is the name of a PART (as in the .scml);
@@ -84,13 +84,41 @@ const Rig = (() => {
       const pt = m.parts[o.k[PT]], px = o.k[PX] == null ? pt.px : o.k[PX], py = o.k[PY] == null ? pt.py : o.k[PY];
       ctx.save(); ctx.globalAlpha = alpha * (sw && wp.always ? 1 : o.a);
       ctx.translate(x + face * o.x * S, feet - o.y * S); ctx.scale(face, 1); ctx.rotate(-o.ang * Math.PI / 180); ctx.scale(o.sx * S, o.sy * S);
-      if (sw) ctx.drawImage(src, wp.sx, wp.sy, wp.sw, wp.sh, -px * pt.w + (wp.dx || 0), -(1 - py) * pt.h, pt.w, pt.h);     // dx: the hold shift, the picture moved along the weapon so the hand grips the middle of the grip
+      if (sw) ctx.drawImage(src, wp.sx, wp.sy, wp.sw, wp.sh, -px * pt.w + (wp.dx || 0), -(1 - py) * pt.h, pt.w * (wp.ext || 1), pt.h);     // dx: the hold shift, the picture moved along the weapon so the hand grips the middle of the grip
       else ctx.drawImage(src, -px * pt.w, -(1 - py) * pt.h, pt.w, pt.h);
       ctx.restore();
     }
     if (wo) paintWeapon(ctx, wo, wp, x, feet, face, S, alpha);
   }
+  // a keyframed animation made from ONE pose of an existing animation plus per-part offsets (js/xanims.js); stored like a packed one, so Rig.has / dur / draw use it unchanged.
+  // sp = { from: anim, at: ms of the pose, len: ms, hide: [part names drawn invisible], keys: [{ t: ms, p: { 'Part name': { x, y, ang } } }] }
+  //   x, y = a move in SCREEN directions (rig units, x = forward, y = up), ang = degrees (counter-clockwise); a part's offset moves the bone it hangs on, with its children (as `ov` does).
+  function derive(id, name, sp) {
+    const m = RIGS[id], an = m && m.anims[sp.from]; if (!an) return;
+    const at = sp.at || 0; let mk = an.ml[0]; for (const k of an.ml) if (k.t <= at) mk = k;
+    const bw = {}; for (const b of mk.b) bw[b[0]] = unmap(val(an, b, at, false), b[1] >= 0 ? bw[b[1]] : null);    // the bones in the world at that pose
+    const byBone = {}, own = {};
+    for (const o of mk.o) { const n = an.tn[o[2]]; if (o[1] >= 0) { if (!(o[1] in byBone) && sp.keys.some(k => k.p && k.p[n])) byBone[o[1]] = n; } else own[o[0]] = n; }
+    const tl = [], tn = [], hide = sp.hide || [];
+    const track = (ref, parent, n, hidden) => {           // one timeline: the pose value + the offset of part n at every key
+      const v = val(an, ref, at, false), pw = parent >= 0 ? bw[parent] : null, r = pw ? -pw.ang * Math.PI / 180 : 0, f = pw && pw.sx * pw.sy < 0 ? -1 : 1;
+      const keys = sp.keys.map(k => { const d = (k.p && k.p[n]) || {}, wx = d.x || 0, wy = d.y || 0;
+        const lx = pw ? (wx * Math.cos(r) - wy * Math.sin(r)) / pw.sx : wx, ly = pw ? (wx * Math.sin(r) + wy * Math.cos(r)) / pw.sy : wy;
+        return [k.t, 1, k.c || 0, v.x + lx, v.y + ly, v.ang + f * (d.ang || 0), v.sx, v.sy, hidden ? 0 : v.a, v.k[PT], v.k[PX], v.k[PY]]; });
+      for (let i = 0; i < keys.length - 1; i++) keys[i][SP] = keys[i + 1][AN] < keys[i][AN] ? -1 : 1;     // turn the short way between keys
+      tl.push(keys); tn.push(an.tn[ref[2]]); return tl.length - 1;
+    };
+    const bt = mk.b.map(b => track(b, b[1], byBone[b[0]], false)), ot = mk.o.map(o => track(o, o[1], own[o[0]] || null, hide.includes(an.tn[o[2]])));
+    const ml = sp.keys.map((k, i) => ({ t: k.t, b: mk.b.map((b, j) => [b[0], b[1], bt[j], i]), o: mk.o.map((o, j) => [o[0], o[1], ot[j], i, o[4]]) }));
+    m.anims[name] = { len: sp.len, tn, ml, tl };
+  }
+  // the pose the hand-made motions (js/xanims.js) start from = the weapon arm held forward: the hold at the end of the rig's slash (75% of its attack), or the start of a bow rig's attack. null = the rig has no humanoid attack (Body, Left Arm, Left Hand), as the Boar and the NPCs
+  function baseAt(id) {
+    const an = RIGS[id] && RIGS[id].anims.attack; if (!an || !['Body', 'Left Arm', 'Left Hand'].every(n => an.tn.includes(n))) return null;
+    return an.tn.includes('Bow') ? 0 : Math.round(an.len * .75);
+  }
   return {
+    derive, baseAt,
     part: (id, re) => (RIGS[id].anims.idle.tn.find(n => re.test(n)) || null),   // name of a part of this rig (for pose overrides), or null
     has: (id, an) => !!(RIGS[id] && RIGS[id].anims[an]),
     dur: (id, an) => get(id, an).len / 1000,                 // length of an animation in seconds
