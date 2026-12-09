@@ -6,7 +6,7 @@
   const LAYERS = ['fam', 'des', 'rig', 'rigdes'];
   const LNAME = { fam: 'Family default', des: 'This design', rig: 'This hero', rigdes: 'Hero + design' };
   const SL = [['gx', 'Grip X', 0, 1, .01], ['gy', 'Grip Y', 0, 1, .01], ['ang', 'Angle', -180, 180, 1], ['len', 'Size', 40, 800, 5], ['x', 'Nudge X', -200, 200, 1], ['y', 'Nudge Y', -200, 200, 1], ['dx', 'Hold shift (swap)', -100, 100, 1]];
-  const ANIMS = ['idle', 'attack', 'slash', 'draw', 'thrust', 'cast', 'throw', 'walk'];
+  const ANIMS = ['idle', 'attack', 'slash', 'slashM', 'draw', 'thrust', 'thrustM', 'cast', 'throw', 'walk'], ANAME = { slashM: 'slash (master copy)', thrustM: 'thrust (master copy)' };
   let el, cv, ctx, raf = 0, last = 0;
   const realAnim = id => (HEROES.find(h => h.spr === id) || {}).atkAnim || 'attack';       // the attack the game plays for this rig (hero data; creatures use 'attack')
   const heroName = id => (HEROES.find(h => h.id === id) || {}).name || id;
@@ -87,7 +87,7 @@
   function renderAll() {
     $('fHero').innerHTML = '<span>Hero</span>' + Object.keys(WRIG).map(h => chip('hero', h, heroName(h), FS.hero === h)).join('') + chip('orig', 1, 'Original part', FS.orig, '') + [1, 1.6].map(z => chip('zoom', z, 'Zoom ' + z, FS.zoom === z)).join('');
     const ra = realAnim(FS.hero);
-    $('fAnim').innerHTML = '<span>Pose</span>' + (Rig.has(FS.hero, ra) ? chip('real', 1, 'In-game attack (' + ra + ')', FS.real) : '') + ANIMS.filter(a => Rig.has(FS.hero, a)).map(a => chip('anim', a, a, FS.anim === a && !FS.real)).join('');
+    $('fAnim').innerHTML = '<span>Pose</span>' + (Rig.has(FS.hero, ra) ? chip('real', 1, 'In-game attack (' + ra + ')', FS.real) : '') + ANIMS.filter(a => Rig.has(FS.hero, a)).map(a => chip('anim', a, ANAME[a] || a, FS.anim === a && !FS.real)).join('');
     $('fFam').innerHTML = '<span>Weapon family (the game uses the red-framed design)</span>' + WFAMS.map(f => chip('fam', f, WPACK[f].name, FS.fam === f)).join('');
     $('fUse').innerHTML = chip('use', 1, WDESIGN[FS.fam] === FS.d ? 'Design ' + FS.d + ' is used in the game' : 'Use design ' + FS.d + ' in the game', WDESIGN[FS.fam] === FS.d) +
       Array.from({ length: WPACK[FS.fam].cols }, (_, i) => chip('img', i, 'Look ' + (i + 1) + ' (' + ['Common', 'Rare', 'Epic', 'Legendary'][i] + ')', FS.img === i)).join('');

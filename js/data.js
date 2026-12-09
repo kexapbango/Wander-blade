@@ -135,6 +135,9 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-o', lines: [
+    'Debug fit screen: the Archer and the Scout have a "master copy" of the Warden\'s slash and spear thrust under Pose, to compare with the current ones.',
+  ] },
   { v: '5e-n', lines: [
     'Debug fit screen: a new "In-game attack" button under Pose plays the attack the hero uses in the game.',
     'The Knife Scout\'s dagger now has the standard dagger size (it was shorter).',
