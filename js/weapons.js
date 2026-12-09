@@ -13,6 +13,8 @@ const WPACK = {
   shield: { w: 160, h: 160, cols: 4, rows: 8, name: 'Shield' },
 };
 const WFAMS = Object.keys(WPACK);
+// the motion a weapon family plays on any humanoid rig (GAME_DESIGN 12, Motions); the shield has none. The fit screen's "Weapon motion" chip uses it, and so will the attack once it follows the weapon.
+const WMOTION = { sword: 'slash', axe: 'slash', dagger: 'slash', saber: 'slash', cudgel: 'slash', spear: 'thrust', bow: 'draw', staff: 'cast' };
 
 // Which rig part a hero's weapon replaces (`part`, whose picture has the size `box`: a weapon whose sheet cell has the same size SWAPS in as it is, no numbers needed; any other weapon is hung on the hand with the fit numbers below), which part it hangs on (`at`: the hand that holds the weapon in the rig),  what that part really is (`tag`: the part names say "Sword" for everything, so the type is a tag set in the fit screen),
 // and the parts that go away when another family is held (the Archer's arrow).

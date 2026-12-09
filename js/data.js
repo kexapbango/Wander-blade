@@ -135,6 +135,9 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-t', lines: [
+    'Debug fit screen: a "Weapon motion" button under Pose plays the motion of the selected weapon family (sword slash, spear thrust, bow draw, staff cast) on any hero.',
+  ] },
   { v: '5e-s', lines: [
     'Every humanoid rig now plays the same slash, spear thrust, bow draw, throw and the new staff cast (debug fit screen; the heroes\' attacks in the game look the same as before).',
   ] },
