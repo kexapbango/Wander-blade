@@ -135,6 +135,10 @@ const ARCSK = {
 };
 // In-game changelog (newest first): { v: version label, lines: short plain player words }
 const CHANGELOG = [
+  { v: '5e-u', lines: [
+    'Debug fit screen: numbered sections, a "?" help toggle with one-line notes under every control, and plain labels.',
+    'Saved bow grip/layer fit numbers and set sword and dagger to draw behind the hero.',
+  ] },
   { v: '5e-t', lines: [
     'Debug fit screen: a "Weapon motion" button under Pose plays the motion of the selected weapon family (sword slash, spear thrust, bow draw, staff cast) on any hero.',
   ] },

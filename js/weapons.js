@@ -45,7 +45,16 @@ const WFAM = {
   // measured against her Right Hand in her idle pose: x -42.6, y 14.5 in the hand's own axes, turned 19.1 degrees); the hero rigs have the same hand layout.
   shield: { gx: 0, gy: 0, len: 160, ang: 19.1, x: -42.6, y: 14.5, hand: 1, top: 1, at: 'Right Hand' },
 };
-const WFIT = { fam: {}, des: {}, rig: {}, rigdes: {} };
+const WFIT = {
+  fam: {
+    bow: { gx: 0.49, gy: 0.51, hand: 0, top: 0 },
+    sword: { top: 0 },
+    dagger: { top: 0 },
+  },
+  des: {},
+  rig: {},
+  rigdes: {},
+};
 
 // ---- numbers made in the fit screen are kept in this browser until they are exported into the lists above ----
 const WKEY = 'wanderblade_wfit';
